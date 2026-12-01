@@ -33,6 +33,11 @@ bridge:
     # Toast buttons decide in the background through a claude-bridge: URL handler
     # (registered for the current user at startup); false = buttons open the local page
     protocol-buttons: true
+    # Longest task/message text shown whole in a toast (long text goes into extra blocks)
+    toast-preview-chars: 1200
+    # Longer text: false = "Approve" only on the local page, where the text is shown in full;
+    # true = "Approve" stays in the toast, which shows the first part and says the rest is cut
+    toast-approve-truncated: ${BRIDGE_TOAST_APPROVE_TRUNCATED:false}
   runner:
     command: claude
     # Limits for one task. The idle limit is what usually stops a stuck agent: it counts
