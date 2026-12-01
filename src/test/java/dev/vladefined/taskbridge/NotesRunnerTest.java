@@ -104,6 +104,26 @@ class NotesRunnerTest {
     }
 
     @Test
+    void stoppedNotesHandTheirSessionToTheNextTask(@TempDir Path dir) throws Exception {
+        Path work = Files.createDirectories(dir.resolve("work"));
+        Folder f = new Folder(work.toString(), List.of(), null);
+        NotesRunner slow = new NotesRunner(props(FakeNotes.command(60_000), dir.resolve("out"), "BRIDGE.md",
+                Duration.ofMinutes(5)));
+        slow.afterTask("t1", "x", f, "sess-1");
+        waitFor(() -> Files.exists(work.resolve("BRIDGE.md")), Duration.ofSeconds(20));
+        assertThat(slow.stopIn("x")).contains("sess-1");
+        assertThat(slow.stopIn("x")).isEmpty();          // handed over once
+
+        NotesRunner quick = new NotesRunner(props(FakeNotes.command(0), dir.resolve("out"), "BRIDGE.md",
+                Duration.ofMinutes(5)));
+        Files.delete(work.resolve("BRIDGE.md"));
+        quick.afterTask("t2", "y", f, "sess-2");
+        waitFor(() -> Files.exists(work.resolve("BRIDGE.md")), Duration.ofSeconds(20));
+        Thread.sleep(1000);                              // let it exit
+        assertThat(quick.stopIn("y")).isEmpty();         // written: nothing to carry
+    }
+
+    @Test
     void notesRunIsStoppedAtItsLimit(@TempDir Path dir) throws Exception {
         Path work = Files.createDirectories(dir.resolve("work"));
         NotesRunner n = new NotesRunner(props(FakeNotes.command(60_000), dir.resolve("out"), "BRIDGE.md",

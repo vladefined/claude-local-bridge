@@ -131,7 +131,11 @@ ended well, once the result has gone out, the bridge resumes a *copy* of its ses
 done, where and how: merged with what is already there, outdated parts removed, no secrets.
 That run may only read and edit this one file (`Read,Grep,Glob,Edit(./BRIDGE.md),Write(./BRIDGE.md)`)
 and is told not to commit it. It never delays anything: a new task in the same folder stops it,
-and it is stopped after `bridge.runner.notes-timeout` (10 min). Its output goes to
+and that task then continues the stopped task's session (`--resume`, even when `new` was asked),
+so the notes written after it cover both tasks; only an explicitly named session (`resume`) is
+kept as asked. With notes on, `continue` means the bridge's last session in the folder rather
+than Claude Code's newest one, which could be a notes run's copy. A notes run is stopped after
+`bridge.runner.notes-timeout` (10 min). Its output goes to
 `outputs/<folder>/_notes/<task id>.txt`. The file is meant to stay local; add it to
 `.git/info/exclude` to keep it out of `git status`.
 

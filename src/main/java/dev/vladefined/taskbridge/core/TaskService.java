@@ -329,8 +329,11 @@ public class TaskService {
             return;
         }
         Task task = repo.find(id).orElseThrow();
-        // a notes run from an earlier task must not work in the folder alongside this one
-        notes.stopIn(task.folder());
+        // A notes run from an earlier task must not work in the folder alongside this one. If its
+        // notes were not written, this task continues that session (even in "new" mode), so the
+        // notes written after it cover both tasks.
+        String carried = notes.stopIn(task.folder()).orElse(null);
+        Task toRun = sessionToRun(task, carried);
         RunResult r;
         Folder folder = null;
         try {
@@ -338,7 +341,7 @@ public class TaskService {
             if (folder == null) {
                 r = new RunResult(false, "Folder " + task.folder() + " was removed before the task ran", null, null);
             } else {
-                r = runner.run(task, withExtraTools(folder, task));
+                r = runner.run(toRun, withExtraTools(folder, task));
             }
         } catch (RuntimeException e) {
             log.error("task {} crashed", id, e);
@@ -358,10 +361,38 @@ public class TaskService {
         for (ApprovalChannel ch : channels) {
             safely(() -> ch.onFinished(finished), ch, "onFinished");
         }
-        // after the answer went out, in the background: record what was done in the notes file
-        if (r.ok() && folder != null) {
-            notes.afterTask(id, task.folder(), folder, r.sessionId());
+        // after the answer went out, in the background: record what was done in the notes file;
+        // a failed task that carried unwritten notes still has them in its session
+        if (r.ok() || carried != null) {
+            notes.afterTask(id, task.folder(), folder, r.sessionId() != null ? r.sessionId() : carried);
         }
+    }
+
+    /**
+     * Which session the task really runs in. With notes on, "continue" means the bridge's own last
+     * session in the folder (plain {@code --continue} would pick the newest session there, which
+     * can be a notes run's copy). A session whose notes were not written is continued instead of
+     * starting a new one; an explicitly named session is never replaced.
+     */
+    Task sessionToRun(Task t, String carried) {
+        if (!notes.enabled() || t.mode() == RunMode.RESUME) {
+            if (carried != null && t.mode() == RunMode.RESUME && !carried.equals(t.resumeSessionId())) {
+                log.info("task {}: resumes another session; notes of session {} are not written", t.id(), carried);
+            }
+            return t;
+        }
+        String session = carried != null ? carried
+                : t.mode() == RunMode.CONTINUE ? repo.lastSessionIn(t.folder()).orElse(null) : null;
+        if (session == null) {
+            return t;
+        }
+        if (carried != null) {
+            log.info("task {}: continues session {}, whose notes were not written yet", t.id(), carried);
+        }
+        return new Task(t.id(), t.folder(), RunMode.RESUME, session, t.text(), t.sender(), t.sha256(),
+                t.status(), t.decidedBy(), t.createdAt(), t.decidedAt(), t.telegramMessageId(),
+                t.desktopToken(), t.result(), t.sessionId(), t.finishedAt(), t.resultTruncated(),
+                t.outputPath(), t.summary(), t.extraTools());
     }
 
     /** The folder's tools plus the ones approved for this task only. */

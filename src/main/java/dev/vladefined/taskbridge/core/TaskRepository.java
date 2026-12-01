@@ -91,6 +91,12 @@ public class TaskRepository {
         jdbc.update("UPDATE tasks SET telegram_message_id = ? WHERE id = ?", messageId, id);
     }
 
+    /** Session of the bridge's most recent finished task in this folder. */
+    public Optional<String> lastSessionIn(String folder) {
+        return jdbc.queryForList("SELECT session_id FROM tasks WHERE folder = ? AND session_id IS NOT NULL "
+                + "ORDER BY finished_at DESC LIMIT 1", String.class, folder).stream().findFirst();
+    }
+
     public boolean markRunning(String id) {
         return jdbc.update("UPDATE tasks SET status = 'RUNNING' WHERE id = ? AND status = 'APPROVED'",
                 id) == 1;

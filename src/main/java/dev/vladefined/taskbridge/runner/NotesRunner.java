@@ -7,9 +7,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -30,13 +31,15 @@ import jakarta.annotation.PreDestroy;
  * <p>Runs in the background, after the result has gone out: it never delays the answer or the
  * next task. It resumes a <em>copy</em> of the task's session ({@code --fork-session}), so the
  * original session is left as it was, and the agent may read anything but change only the
- * notes file. A new task in the same folder stops a notes run that is still going, so two
- * agents never work in one folder at once.
+ * notes file. A new task in the same folder stops a notes run that has not finished, so two
+ * agents never work in one folder at once; {@link #stopIn} then returns that task's session,
+ * and the new task continues it, so the notes written after the new task cover both.
  */
 @Component
 public class NotesRunner {
 
     private static final Logger log = LoggerFactory.getLogger(NotesRunner.class);
+    private static final Pattern SESSION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
     private final BridgeProperties props;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
@@ -44,11 +47,13 @@ public class NotesRunner {
         t.setDaemon(true);
         return t;
     });
-    /** Running notes process per folder name. Guarded by {@code this}. */
+    // All maps below are guarded by {@code this}.
+    /** Running notes process per folder name. */
     private final Map<String, Process> running = new HashMap<>();
+    /** Per folder: the session whose notes are queued or running and not yet written. */
+    private final Map<String, String> unwritten = new HashMap<>();
     /** Counts tasks started per folder; a queued notes run is dropped if a task started after it. */
     private final Map<String, Long> started = new HashMap<>();
-    private static final Pattern SESSION_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
     public NotesRunner(BridgeProperties props) {
         this.props = props;
@@ -64,10 +69,11 @@ public class NotesRunner {
         return "[bridge] The task is finished and the user already has your answer. Now update " + file
                 + " in the current folder (create it if it does not exist). It holds notes for later runs of "
                 + "this bridge here, which start in a fresh session without this conversation. Record what "
-                + "this task did, where (files, classes, commands), how to build, test or deploy if you "
-                + "learned it, and pitfalls you hit. Keep the file short and current: merge with what is "
-                + "already there, remove what this task made outdated, do not repeat CLAUDE.md, write no "
-                + "secrets. Change no other file and do not commit. Reply with one line.";
+                + "the tasks in this conversation did that the file does not have yet, where (files, classes, "
+                + "commands), how to build, test or deploy if you learned it, and pitfalls you hit. Keep the "
+                + "file short and current: merge with what is already there, remove what is now outdated, "
+                + "do not repeat CLAUDE.md, write no secrets. Change no other file and do not commit. "
+                + "Reply with one line.";
     }
 
     public boolean enabled() {
@@ -87,7 +93,7 @@ public class NotesRunner {
         return cmd;
     }
 
-    /** Starts the notes run for a finished task in the background; returns at once. */
+    /** Starts the notes run for a task that ended well, in the background; returns at once. */
     public void afterTask(String taskId, String folderName, Folder folder, String sessionId) {
         // the id goes on the command line, which cmd.exe re-parses: only a plain id
         if (!enabled() || sessionId == null || folder == null || !SESSION_ID.matcher(sessionId).matches()) {
@@ -96,21 +102,29 @@ public class NotesRunner {
         long generation;
         synchronized (this) {
             generation = started.getOrDefault(folderName, 0L);
+            unwritten.put(folderName, sessionId);
         }
         executor.submit(() -> run(taskId, folderName, folder, sessionId, generation));
     }
 
-    /** A new task is about to start in this folder: stop a notes run still working there. */
-    public void stopIn(String folderName) {
+    /**
+     * A new task is about to start in this folder: stop a notes run there. Returns the session
+     * whose notes were not written (stopped, or still queued), which the new task should continue.
+     */
+    public Optional<String> stopIn(String folderName) {
         Process p;
+        String session;
         synchronized (this) {
             started.merge(folderName, 1L, Long::sum);
             p = running.remove(folderName);
+            session = unwritten.remove(folderName);
         }
         if (p != null && p.isAlive()) {
-            log.info("stopping the notes run in {}: a new task starts there", folderName);
+            log.info("stopping the notes run in {}: a new task starts there and continues its session",
+                    folderName);
             ClaudeRunner.kill(p);
         }
+        return Optional.ofNullable(session);
     }
 
     void run(String taskId, String folderName, Folder folder, String sessionId, long generation) {
@@ -139,12 +153,14 @@ public class NotesRunner {
         } catch (IOException e) {
             log.warn("task {}: could not pass the notes prompt: {}", taskId, e.toString());
         }
+        boolean finished = false;
         try {
             Duration limit = props.runner().notesTimeout();
             if (!p.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
                 log.warn("task {}: notes run took longer than {}; stopped", taskId, limit);
                 ClaudeRunner.kill(p);
             } else {
+                finished = true;
                 log.info("task {}: notes run ended with exit code {}", taskId, p.exitValue());
             }
         } catch (InterruptedException e) {
@@ -152,7 +168,10 @@ public class NotesRunner {
             ClaudeRunner.kill(p);
         } finally {
             synchronized (this) {
-                running.remove(folderName, p);
+                // still ours (not stopped by a new task): this session's notes are settled
+                if (running.remove(folderName, p) && finished) {
+                    unwritten.remove(folderName, sessionId);
+                }
             }
         }
     }

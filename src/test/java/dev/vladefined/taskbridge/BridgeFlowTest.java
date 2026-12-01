@@ -123,6 +123,7 @@ class BridgeFlowTest {
     @Autowired RecordingChannel channel;
     @Autowired ObjectMapper json;
     @MockitoBean ClaudeRunner runner;
+    @MockitoBean dev.vladefined.taskbridge.runner.NotesRunner notes;
 
     MockHttpServletRequestBuilder signed(MockHttpServletRequestBuilder b, String method, String path, byte[] body) {
         String ts = String.valueOf(Instant.now().getEpochSecond());
@@ -140,6 +141,46 @@ class BridgeFlowTest {
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andReturn().getResponse().getContentAsString();
         return json.readTree(resp).path("id").asText();
+    }
+
+    @Test
+    void taskContinuesTheSessionWhoseNotesItInterrupted() throws Exception {
+        org.mockito.Mockito.reset(notes);
+        when(notes.enabled()).thenReturn(true);
+        when(notes.stopIn("demo")).thenReturn(java.util.Optional.of("sess-old"));
+        org.mockito.ArgumentCaptor<Task> ran = org.mockito.ArgumentCaptor.forClass(Task.class);
+        when(runner.run(ran.capture(), any())).thenReturn(new RunResult(false, "boom", null, null));
+        String id = submit("next task");
+        tasks.decide(id, true, "telegram");
+        verify(runner, timeout(5000).times(1)).run(any(), any());
+        assertThat(ran.getValue().mode()).isEqualTo(dev.vladefined.taskbridge.core.RunMode.RESUME);
+        assertThat(ran.getValue().resumeSessionId()).isEqualTo("sess-old");
+        // the task failed without a session of its own: the carried session's notes still get written
+        verify(notes, timeout(5000)).afterTask(org.mockito.ArgumentMatchers.eq(id),
+                org.mockito.ArgumentMatchers.eq("demo"), any(), org.mockito.ArgumentMatchers.eq("sess-old"));
+        org.mockito.Mockito.reset(notes, runner);
+    }
+
+    @Test
+    void withNotesOnContinueMeansTheBridgesLastSession() throws Exception {
+        org.mockito.Mockito.reset(notes, runner);
+        when(runner.run(any(), any())).thenReturn(new RunResult(true, "ok", "sess-a", null));
+        String first = submit("first");
+        tasks.decide(first, true, "telegram");
+        verify(runner, timeout(5000).times(1)).run(any(), any());
+        Thread.sleep(200);
+
+        when(notes.enabled()).thenReturn(true);
+        org.mockito.ArgumentCaptor<Task> ran = org.mockito.ArgumentCaptor.forClass(Task.class);
+        when(runner.run(ran.capture(), any())).thenReturn(new RunResult(true, "ok", "sess-b", null));
+        String second = submit("second");
+        tasks.decide(second, true, "telegram");
+        verify(runner, timeout(5000).times(2)).run(any(), any());
+        assertThat(ran.getValue().mode()).isEqualTo(dev.vladefined.taskbridge.core.RunMode.RESUME);
+        assertThat(ran.getValue().resumeSessionId()).isEqualTo("sess-a");
+        verify(notes, timeout(5000)).afterTask(org.mockito.ArgumentMatchers.eq(second),
+                org.mockito.ArgumentMatchers.eq("demo"), any(), org.mockito.ArgumentMatchers.eq("sess-b"));
+        org.mockito.Mockito.reset(notes, runner);
     }
 
     @Test
