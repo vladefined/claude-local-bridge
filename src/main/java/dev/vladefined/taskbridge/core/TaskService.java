@@ -97,7 +97,7 @@ public class TaskService {
      * @param lastActivity when the stream file last changed (null if there is none yet)
      */
     public record Progress(Task task, List<String> steps, Instant lastActivity, long cursor,
-                           List<TaskMessage> messages) {
+                           List<TaskMessage> messages, StreamLog.Plan plan) {
     }
 
     public static final int PROGRESS_STEPS = 15;
@@ -111,14 +111,15 @@ public class TaskService {
             List<TaskMessage> msgs = messages.findByTask(id);
             Path stream = stream(t);
             if (stream == null || !Files.isRegularFile(stream)) {
-                return new Progress(t, List.of(), null, 0, msgs);
+                return new Progress(t, List.of(), null, 0, msgs, StreamLog.Plan.NONE);
             }
             try {
                 StreamLog.Snapshot s = StreamLog.snapshot(stream, PROGRESS_STEPS, json, inserts(msgs));
-                return new Progress(t, s.steps(), Files.getLastModifiedTime(stream).toInstant(), s.cursor(), msgs);
+                return new Progress(t, s.steps(), Files.getLastModifiedTime(stream).toInstant(), s.cursor(), msgs,
+                        StreamLog.plan(stream, json));
             } catch (IOException e) {
                 log.warn("task {}: cannot read progress: {}", id, e.toString());
-                return new Progress(t, List.of(), null, 0, msgs);
+                return new Progress(t, List.of(), null, 0, msgs, StreamLog.Plan.NONE);
             }
         });
     }

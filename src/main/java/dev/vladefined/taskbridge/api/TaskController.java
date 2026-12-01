@@ -134,6 +134,11 @@ public class TaskController {
             m.put("lastActivity", p.lastActivity() == null ? null : p.lastActivity().toString());
             m.put("cursor", p.cursor());
             m.put("steps", p.steps());
+            // the agent's own PLAN: / STEP: lines, if it wrote any; stepIndex is the current
+            // stage's position in the plan (from 1), null if its name is not in the plan
+            m.put("plan", p.plan().stages());
+            m.put("step", p.plan().stepTitle());
+            m.put("stepIndex", p.plan().step());
             m.put("messages", p.messages().stream().map(TaskController::messageView).toList());
             return ResponseEntity.ok(m);
         }).orElse(ResponseEntity.notFound().build());
