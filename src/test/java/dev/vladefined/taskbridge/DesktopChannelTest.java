@@ -95,4 +95,13 @@ class DesktopChannelTest {
         assertThat(xml).contains("claude-bridge:approve/tok").contains("First 1200 of 2000 characters")
                 .doesNotContain("Open in full");
     }
+
+    @Test
+    void manyShortLinesCountByHeightNotByCharacters() {
+        String lines = "ok\n".repeat(40).strip();      // 119 characters, but 40 lines
+        String xml = ToastXml.build(EN, task(lines), "http://127.0.0.1:8766/t/tok", true, 1200);
+        assertThat(xml).doesNotContain("claude-bridge:approve/tok").contains("Open in full");
+        String forced = ToastXml.build(EN, task(lines), "http://127.0.0.1:8766/t/tok", true, 1200, true);
+        assertThat(forced).contains("claude-bridge:approve/tok").contains("of 119 characters, the rest is not shown");
+    }
 }

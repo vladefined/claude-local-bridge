@@ -38,7 +38,7 @@ public final class ToastXml {
      */
     public static String build(UiText ui, Task t, String pageUrl, boolean protocolButtons, int previewChars,
                                boolean approveTruncated) {
-        boolean fits = approveTruncated || t.text().length() <= previewChars;
+        boolean fits = approveTruncated || fitsWhole(t.text(), previewChars);
         String approve = fits
                 ? action(ui.t("toast.approve"), decision(t, pageUrl, protocolButtons, "approve"))
                 : action(ui.t("toast.open"), pageUrl);
@@ -64,7 +64,7 @@ public final class ToastXml {
 
     public static String message(UiText ui, Task t, TaskMessage m, String pageUrl, boolean protocolButtons,
                                  int previewChars, boolean approveTruncated) {
-        boolean fits = approveTruncated || m.text().length() <= previewChars;
+        boolean fits = approveTruncated || fitsWhole(m.text(), previewChars);
         String send = fits
                 ? action(ui.t("toast.send"), decision(m.desktopToken(), pageUrl, protocolButtons, "approve"))
                 : action(ui.t("toast.open"), pageUrl);
@@ -139,19 +139,59 @@ public final class ToastXml {
      * saying so; the caller then offers "Open" instead of "Approve" unless told otherwise.
      */
     static String body(UiText ui, String text, int previewChars) {
-        if (text.length() <= PLAIN_CHARS) {
+        if (shownLength(text) <= PLAIN_CHARS) {      // at most 3 lines: the toast's own line shows them
             return "<text>" + esc(text) + "</text>";
         }
-        boolean cut = text.length() > previewChars;
-        String shown = cut ? text.substring(0, previewChars) + "…" : text;
+        boolean cut = !fitsWhole(text, previewChars);
+        String head = cut ? prefix(text, previewChars) : text;
+        String shown = cut ? head + "…" : text;
         StringBuilder sb = new StringBuilder("<text>" + esc(cut
-                ? ui.t("toast.text-cut", previewChars, text.length())
+                ? ui.t("toast.text-cut", head.length(), text.length())
                 : ui.t("toast.text-below", text.length())) + "</text>");
         for (String block : blocks(shown, BLOCK_CHARS)) {
             sb.append("<group><subgroup><text hint-style=\"body\" hint-wrap=\"true\">")
                     .append(esc(block)).append("</text></subgroup></group>");
         }
         return sb.toString();
+    }
+
+    /**
+     * A toast has a height limit: text below it is cut off, and the buttons with it (seen live:
+     * ~1800 characters of prose hid the buttons, ~1100 did not). Height depends on lines, not
+     * characters, so a short line counts as a full one ({@link #LINE_CHARS}).
+     */
+    static final int LINE_CHARS = 60;
+
+    static boolean fitsWhole(String text, int budget) {
+        return shownLength(text) <= budget;
+    }
+
+    /** Characters plus the empty part of every short line: roughly what the text costs in height. */
+    static int shownLength(String text) {
+        int n = 0;
+        for (String line : text.strip().split("\\R", -1)) {
+            n += Math.max(line.length(), LINE_CHARS);
+        }
+        return n;
+    }
+
+    /** The longest start of the text whose {@link #shownLength} fits the budget. */
+    static String prefix(String text, int budget) {
+        StringBuilder out = new StringBuilder();
+        int used = 0;
+        for (String line : text.strip().split("\\R", -1)) {
+            int cost = Math.max(line.length(), LINE_CHARS);
+            if (used + cost > budget) {
+                int room = budget - used;
+                if (room > LINE_CHARS / 2) {
+                    out.append(line, 0, Math.min(line.length(), room));
+                }
+                break;
+            }
+            out.append(line).append('\n');
+            used += cost;
+        }
+        return out.toString().strip();
     }
 
     /** Splits text into pieces of at most {@code max} chars, at a line break or a space where possible. */
