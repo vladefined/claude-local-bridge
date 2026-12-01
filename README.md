@@ -93,8 +93,8 @@ buttons open the page instead.
 
 A toast shows up to 1200 characters of a task or message (`toast-preview-chars`): a long
 text goes into extra blocks of the toast, which Windows shows whole. A toast has a height
-limit, and text past it is cut off together with the buttons (seen at ~1800 characters on a
-1080p screen), so short lines count as full ones; with a larger display scale, lower
+limit, and text past it is cut off together with the buttons (seen at ~1800 characters in one
+live test), so short lines count as full ones; with a larger display scale, lower
 `toast-preview-chars` if the buttons disappear. A longer text can by
 default only be approved on the local page, where it is shown in full; with
 `$env:BRIDGE_TOAST_APPROVE_TRUNCATED = "true"` (or `bridge.desktop.toast-approve-truncated`)
