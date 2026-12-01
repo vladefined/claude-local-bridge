@@ -88,7 +88,10 @@ public record BridgeProperties(
             @DefaultValue("30s") Duration exitGrace) {
 
         public static final String DEFAULT_SUMMARY_PROMPT =
-                "When you finish, end your final answer with one separate last line that starts with "
+                "If the task has more than one stage, first write a line that starts with PLAN: and lists "
+                + "the stages separated by semicolons; when you start stage n, write a line STEP n: and the "
+                + "stage name; if the plan changes, write a new PLAN: line. "
+                + "When you finish, end your final answer with one separate last line that starts with "
                 + "SUMMARY: and says in one or two short sentences what you did and the outcome, "
                 + "in the language of the task. Write it only in the answer that ends the task: "
                 + "if you are still waiting for a background command, do not write it yet.";

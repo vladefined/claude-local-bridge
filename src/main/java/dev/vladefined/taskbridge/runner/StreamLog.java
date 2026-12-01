@@ -57,6 +57,111 @@ public final class StreamLog {
         }
     }
 
+    /**
+     * The agent's own plan: the stages from its last {@code PLAN:} line and the stage named by its
+     * last {@code STEP:} line after that. {@code step} is that stage's position in the plan (from 1),
+     * or null if there is no current stage or its name is not in the plan. Empty if no plan.
+     */
+    public record Plan(List<String> stages, Integer step, String stepTitle) {
+        public static final Plan NONE = new Plan(List.of(), null, null);
+    }
+
+    private static final java.util.regex.Pattern PLAN_LINE =
+            java.util.regex.Pattern.compile("(?i)^\\W*PLAN\\W*:[*_\\s]*(.*)$");
+    private static final java.util.regex.Pattern STEP_LINE =
+            java.util.regex.Pattern.compile("(?i)^\\W*STEP(?:\\s+(\\d{1,3}))?(?:\\s*[).][\\s:*_]*|\\W*[:\\-–—][*_\\s]*)(.*)$");
+    private static final java.util.regex.Pattern NUMBERED =
+            java.util.regex.Pattern.compile("^\\s*(?:[-*]\\s*)?\\d{1,3}[.)]\\s+(.+)$");
+    private static final java.util.regex.Pattern BULLET =
+            java.util.regex.Pattern.compile("^\\s*[-*•]\\s+\\S.*$");
+    private static final int MAX_STAGES = 30;
+
+    /**
+     * Reads the plan the agent announced in its messages: a line {@code PLAN: a; b; c} (or
+     * {@code PLAN:} followed by a list), then {@code STEP: <stage name>} lines as it goes.
+     * The agent numbers them ({@code 1.}, {@code STEP 2:}); the numbers are removed from the
+     * text and only used to find the current stage (by name when there is no number).
+     * A new {@code PLAN:} replaces the old one and resets the current step.
+     */
+    public static Plan plan(Path stdout, ObjectMapper json) throws IOException {
+        if (!Files.isRegularFile(stdout)) {
+            return Plan.NONE;
+        }
+        List<String> stages = new ArrayList<>();
+        String[] title = {null};
+        Integer[] number = {null};
+        forEachLine(stdout, 0, true, (offset, line) -> {
+            String upper = line.toUpperCase(java.util.Locale.ROOT);
+            if (!upper.contains("PLAN") && !upper.contains("STEP")) {
+                return;
+            }
+            JsonNode n = parse(line, json);
+            if (n == null || !"assistant".equals(n.path("type").asText())) {
+                return;
+            }
+            for (JsonNode c : content(n)) {
+                if (!"text".equals(c.path("type").asText(""))) {
+                    continue;
+                }
+                boolean listing = false;
+                for (String l : c.path("text").asText("").split("\\R")) {
+                    var pm = PLAN_LINE.matcher(l);
+                    var sm = STEP_LINE.matcher(l);
+                    var nm = NUMBERED.matcher(l);
+                    if (pm.matches()) {
+                        stages.clear();
+                        title[0] = null;
+                        number[0] = null;
+                        // "a; b; c", or inline "1) a 2) b 3) c" / "1. a, 2. b" without semicolons
+                        String inline = pm.group(1);
+                        String[] parts = inline.contains(";") ? inline.split(";")
+                                : inline.split("(?:^|[,\\s]+)\\d{1,3}[.)]\\s+");
+                        for (String part : parts) {
+                            addStage(stages, part);
+                        }
+                        listing = true;
+                    } else if (sm.matches()) {
+                        number[0] = sm.group(1) == null ? null : Integer.valueOf(sm.group(1));
+                        String t = sm.group(2).replaceAll("[*_\\s]+$", "").strip();
+                        title[0] = t.isEmpty() ? null : cut(t, STEP_CHARS);
+                        listing = false;
+                    } else if (listing && (nm.matches() || BULLET.matcher(l).matches())) {
+                        if (!nm.matches()) {
+                            addStage(stages, l.replaceFirst("^\\s*[-*•]\\s+", ""));
+                            continue;
+                        }
+                        addStage(stages, nm.group(1));
+                    } else if (!l.isBlank()) {
+                        listing = false;
+                    }
+                }
+            }
+        });
+        if (stages.isEmpty() && title[0] == null) {
+            return Plan.NONE;
+        }
+        Integer step = number[0] != null && number[0] >= 1 && number[0] <= stages.size() ? number[0] : null;
+        for (int i = 0; step == null && title[0] != null && i < stages.size(); i++) {
+            if (norm(stages.get(i)).equals(norm(title[0]))) {
+                step = i + 1;
+                break;
+            }
+        }
+        return new Plan(List.copyOf(stages), step, title[0]);
+    }
+
+    private static String norm(String s) {
+        return s.toLowerCase(java.util.Locale.ROOT).replaceAll("[\\p{Punct}\\s]+", " ").strip();
+    }
+
+    private static void addStage(List<String> stages, String part) {
+        var nm = NUMBERED.matcher(part);
+        String s = (nm.matches() ? nm.group(1) : part).replaceAll("[*_\\s]+$", "").strip();
+        if (!s.isEmpty() && stages.size() < MAX_STAGES) {
+            stages.add(cut(s, STEP_CHARS));
+        }
+    }
+
     /** The last steps and the cursor they end at. */
     public record Snapshot(List<String> steps, long cursor) {
     }

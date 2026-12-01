@@ -101,6 +101,10 @@ agent is doing with `GET /tasks/{id}/progress` (status, `decidedBy`, last activi
 the last 15 steps such as `→ Bash(mvn test)`), and after the run read the whole thing
 as a readable log with `GET /tasks/{id}/log` (`<task id>.log.txt`). The log is also
 attached to the Telegram result (`bridge.telegram.send-log: false` turns that off).
+The agent is asked to announce its stages: a line `PLAN: a; b; c`, then `STEP n: <stage>`
+when it starts one. Progress returns them as `plan` (the stage names, numbers removed),
+`step` (the current stage's name) and `stepIndex` (its position in the plan, from 1), so a
+client can show the plan without parsing text. All three are empty when there is no plan.
 
 ### Adding to a running task
 
@@ -175,7 +179,7 @@ Telegram and in a Windows toast, real `claude -p` runs, live progress, messages 
 running task, folder access requests, and a 7-minute background command that the idle
 limit correctly let finish.
 
-81 unit and integration tests, including runs against a fake `claude` binary through the
+85 unit and integration tests, including runs against a fake `claude` binary through the
 HTTP API, the local approval page and the client.
 
 Planned: a remote MCP endpoint so any Claude chat can submit tasks.
