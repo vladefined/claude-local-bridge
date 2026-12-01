@@ -72,7 +72,8 @@ public class NotesRunner {
                 + "the tasks in this conversation did that the file does not have yet, where (files, classes, "
                 + "commands), how to build, test or deploy if you learned it, and pitfalls you hit. Keep the "
                 + "file short and current: merge with what is already there, remove what is now outdated, "
-                + "do not repeat CLAUDE.md, write no secrets. Change no other file and do not commit. "
+                + "do not repeat CLAUDE.md, write no secrets. It is knowledge for future work, not a history: keep "
+                + "no list or log of runs. Change no other file and do not commit. "
                 + "Reply with one line.";
     }
 
