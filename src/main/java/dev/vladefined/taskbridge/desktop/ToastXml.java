@@ -44,6 +44,8 @@ public final class ToastXml {
                 : action(ui.t("toast.open"), pageUrl);
         return "<toast scenario=\"reminder\" activationType=\"protocol\" launch=\"" + esc(pageUrl) + "\">"
                 + "<visual><binding template=\"ToastGeneric\">"
+                + (t.largeContext() ? "<text>" + esc(ui.t("task.context.large", Task.tokens(t.contextTokens())))
+                        + "</text>" : "")
                 + "<text>" + esc(ui.t("task.title", t.id()) + " → " + t.folder()) + "</text>"
                 + body(ui, t.text(), previewChars)
                 + "<text placement=\"attribution\">" + esc((t.extraToolList().isEmpty() ? ""

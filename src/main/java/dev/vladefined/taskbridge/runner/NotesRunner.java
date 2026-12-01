@@ -89,6 +89,14 @@ public class NotesRunner {
         cmd.add("--resume");
         cmd.add(sessionId);
         cmd.add("--fork-session");
+        cmd.add("--output-format");
+        cmd.add("json");          // one JSON object at the end, with the run's cost
+        // same system prompt as the task, so the conversation is read from the prompt cache
+        String appended = ClaudeRunner.appendedPrompt(props);
+        if (!appended.isBlank()) {
+            cmd.add("--append-system-prompt");
+            cmd.add(appended);
+        }
         cmd.add("--allowedTools");
         cmd.add(String.join(",", "Read", "Grep", "Glob", "Edit(./" + file + ")", "Write(./" + file + ")"));
         return cmd;
@@ -162,7 +170,8 @@ public class NotesRunner {
                 ClaudeRunner.kill(p);
             } else {
                 finished = true;
-                log.info("task {}: notes run ended with exit code {}", taskId, p.exitValue());
+                log.info("task {}: notes run ended with exit code {}{}", taskId, p.exitValue(),
+                        cost(outDir.resolve(taskId + ".txt")));
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -174,6 +183,27 @@ public class NotesRunner {
                     unwritten.remove(folderName, sessionId);
                 }
             }
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** ", cost $0.42, 3 turns" from the run's JSON output, or "" if it has none. */
+    public static String cost(Path out) {
+        try {
+            String text = Files.readString(out, StandardCharsets.UTF_8).strip();
+            int start = text.lastIndexOf("\n{");
+            var n = JSON.readTree(start < 0 ? text : text.substring(start + 1));
+            if (!n.has("total_cost_usd")) {
+                return "";
+            }
+            var u = n.path("usage");
+            return String.format(java.util.Locale.ROOT, ", cost $%.2f, %d turns, cache read %d, cache write %d",
+                    n.path("total_cost_usd").asDouble(), n.path("num_turns").asInt(),
+                    u.path("cache_read_input_tokens").asLong(), u.path("cache_creation_input_tokens").asLong());
+        } catch (IOException | RuntimeException e) {
+            return "";
         }
     }
 

@@ -100,11 +100,7 @@ public class ClaudeRunner {
                 cmd.add(task.resumeSessionId());
             }
         }
-        String summaryPrompt = props.runner().summaryPrompt() == null ? "" : props.runner().summaryPrompt();
-        String notes = props.runner().notesFile();
-        if (notes != null && !notes.isEmpty()) {
-            summaryPrompt = (summaryPrompt + " " + NotesRunner.readNotesHint(notes)).strip();
-        }
+        String summaryPrompt = appendedPrompt(props);
         if (!summaryPrompt.isBlank()) {
             cmd.add("--append-system-prompt");
             cmd.add(summaryPrompt);
@@ -114,6 +110,42 @@ public class ClaudeRunner {
             cmd.add(String.join(",", folder.allowedTools()));
         }
         return cmd;
+    }
+
+    /**
+     * What every task gets via {@code --append-system-prompt}. The notes run passes the same text:
+     * the system prompt is part of the cached prefix, so a different one would make it re-read the
+     * whole conversation without cache.
+     */
+    static String appendedPrompt(BridgeProperties props) {
+        String summaryPrompt = props.runner().summaryPrompt() == null ? "" : props.runner().summaryPrompt();
+        String notes = props.runner().notesFile();
+        if (notes != null && !notes.isEmpty()) {
+            summaryPrompt = (summaryPrompt + " " + NotesRunner.readNotesHint(notes)).strip();
+        }
+        return summaryPrompt;
+    }
+
+    /**
+     * Context size of a session the bridge ran, from the usage of the last turn in its newest log
+     * (input + cache read + cache write), or null if the bridge has no log of it.
+     */
+    public Long contextTokens(String folderName, String sessionId) {
+        if (sessionId == null || !SAFE_ID.matcher(sessionId).matches()) {
+            return null;
+        }
+        Path dir = Path.of(props.runner().outputDir()).toAbsolutePath().resolve(folderName).resolve(sessionId);
+        if (!Files.isDirectory(dir)) {
+            return null;
+        }
+        try (var files = Files.list(dir)) {
+            Path newest = files.filter(f -> f.getFileName().toString().endsWith(STDOUT_SUFFIX))
+                    .max(java.util.Comparator.comparing(f -> f.toFile().lastModified())).orElse(null);
+            return newest == null ? null : StreamLog.contextTokens(newest, json);
+        } catch (IOException | RuntimeException e) {
+            log.debug("context size of session {} unknown: {}", sessionId, e.toString());
+            return null;
+        }
     }
 
     public RunResult run(Task task, Folder folder) {

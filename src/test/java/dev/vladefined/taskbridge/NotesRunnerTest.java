@@ -40,7 +40,8 @@ class NotesRunnerTest {
     void notesRunResumesACopyAndMayEditOnlyTheNotesFile(@TempDir Path dir) {
         NotesRunner n = new NotesRunner(props(List.of("claude"), dir, "BRIDGE.md", Duration.ofMinutes(10)));
         assertThat(n.buildCommand("1b2c-3d")).containsExactly("claude", "-p", "--resume", "1b2c-3d",
-                "--fork-session", "--allowedTools", "Read,Grep,Glob,Edit(./BRIDGE.md),Write(./BRIDGE.md)");
+                "--fork-session", "--output-format", "json",
+                "--append-system-prompt", NotesRunner.readNotesHint("BRIDGE.md"), "--allowedTools", "Read,Grep,Glob,Edit(./BRIDGE.md),Write(./BRIDGE.md)");
     }
 
     @Test
@@ -121,6 +122,33 @@ class NotesRunnerTest {
         waitFor(() -> Files.exists(work.resolve("BRIDGE.md")), Duration.ofSeconds(20));
         Thread.sleep(1000);                              // let it exit
         assertThat(quick.stopIn("y")).isEmpty();         // written: nothing to carry
+    }
+
+    @Test
+    void notesCostIsReadFromTheJsonOutput(@TempDir Path dir) throws Exception {
+        Path out = dir.resolve("o.txt");
+        Files.writeString(out, "warning: something\n{\"type\":\"result\",\"total_cost_usd\":0.4213,\"num_turns\":3,"
+                + "\"usage\":{\"cache_read_input_tokens\":150000,\"cache_creation_input_tokens\":2000}}\n");
+        assertThat(NotesRunner.cost(out)).isEqualTo(", cost $0.42, 3 turns, cache read 150000, cache write 2000");
+        Files.writeString(out, "not json");
+        assertThat(NotesRunner.cost(out)).isEmpty();
+        assertThat(NotesRunner.cost(dir.resolve("missing.txt"))).isEmpty();
+    }
+
+    @Test
+    void contextOfASessionIsItsLastTurnsUsage(@TempDir Path dir) throws Exception {
+        Path sess = Files.createDirectories(dir.resolve("out").resolve("x").resolve("sess-1"));
+        Files.writeString(sess.resolve("t1.stdout.json"),
+                "{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":1000,\"cache_creation_input_tokens\":10}}}\n"
+                + "{\"type\":\"user\",\"message\":{}}\n"
+                + "{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tokens\":5,\"cache_read_input_tokens\":150000,\"cache_creation_input_tokens\":30000}}}\n"
+                + "{\"type\":\"result\",\"total_cost_usd\":1.0}\n");
+        ClaudeRunner r = new ClaudeRunner(props(List.of("claude"), dir.resolve("out"), "", Duration.ofMinutes(1)),
+                new ObjectMapper());
+        assertThat(r.contextTokens("x", "sess-1")).isEqualTo(180_005L);
+        assertThat(r.contextTokens("x", "other")).isNull();
+        assertThat(r.contextTokens("x", "..\\..")).isNull();
+        assertThat(r.contextTokens("x", null)).isNull();
     }
 
     @Test
