@@ -85,14 +85,7 @@ public record BridgeProperties(
              * After the agent has answered, stdin is closed and nothing runs in the
              * background, the process is stopped if it has not exited within this time.
              */
-            @DefaultValue("30s") Duration exitGrace,
-            /**
-             * After the agent has answered and stdin is closed, background commands may still
-             * be running: the agent may be waiting for one, or it may have left one behind
-             * (a server, a loop that never ends). The process is stopped, and the answer kept,
-             * when nothing new appears in the stream for this long.
-             */
-            @DefaultValue("30m") Duration answeredBackgroundTimeout) {
+            @DefaultValue("30s") Duration exitGrace) {
 
         public static final String DEFAULT_SUMMARY_PROMPT =
                 "When you finish, end your final answer with one separate last line that starts with "
@@ -103,7 +96,7 @@ public record BridgeProperties(
         public Runner(List<String> command, Duration defaultTimeout, String outputDir,
                       Duration outputRetention, String summaryPrompt) {
             this(command, defaultTimeout, outputDir, outputRetention, summaryPrompt,
-                    Duration.ofMinutes(5), Duration.ofHours(2), Duration.ofSeconds(30), Duration.ofMinutes(30));
+                    Duration.ofMinutes(5), Duration.ofHours(2), Duration.ofSeconds(30));
         }
 
         @ConstructorBinding

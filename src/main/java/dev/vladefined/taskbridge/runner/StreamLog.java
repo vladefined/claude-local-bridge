@@ -51,7 +51,10 @@ public final class StreamLog {
     }
 
     /** A message handed to the agent at {@code offset} in the stream. */
-    public record Insert(long offset, String text) {
+    public record Insert(long offset, String text, boolean fromBridge) {
+        public Insert(long offset, String text) {
+            this(offset, text, false);
+        }
     }
 
     /** The last steps and the cursor they end at. */
@@ -64,12 +67,27 @@ public final class StreamLog {
      * {@code SUMMARY:} line; one in an earlier answer was written before the work was done.
      */
     public static Final findFinal(Path stdout, ObjectMapper json) throws IOException {
+        return findFinal(stdout, json, -1);
+    }
+
+    /**
+     * Like {@link #findFinal(Path, ObjectMapper)}, but the first answer written after
+     * {@code skipReplyAfter} is left out (it answers a bridge message, not the task; it stays
+     * in the transcript). Answers after that one are kept: the agent went on working.
+     */
+    public static Final findFinal(Path stdout, ObjectMapper json, long skipReplyAfter) throws IOException {
         List<String> results = new ArrayList<>();
         boolean[] error = {false};
         String[] session = {null};
+        boolean[] skipped = {skipReplyAfter < 0};
         forEachLine(stdout, 0, true, (offset, line) -> {
             JsonNode n = parse(line, json);
-            if (isFinal(n)) {
+            if (isFinal(n) && !skipped[0] && offset > skipReplyAfter) {
+                skipped[0] = true;
+                if (session[0] == null) {
+                    session[0] = n.path("session_id").asText(null);
+                }
+            } else if (isFinal(n)) {
                 results.add(n.path("result").asText(""));
                 error[0] = n.path("is_error").asBoolean(false);
                 session[0] = n.path("session_id").asText(null);
@@ -201,7 +219,8 @@ public final class StreamLog {
 
     private static String insertLine(Insert i, boolean full) {
         String text = full ? i.text().strip() : cut(oneLine(i.text()), STEP_CHARS);
-        return "✉ Message from the caller (approved): " + (full ? indent(text) : text);
+        return (i.fromBridge() ? "✉ The bridge asked the agent: " : "✉ Message from the caller (approved): ")
+                + (full ? indent(text) : text);
     }
 
     /**

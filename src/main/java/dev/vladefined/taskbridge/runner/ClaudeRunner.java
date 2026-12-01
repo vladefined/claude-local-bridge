@@ -58,7 +58,9 @@ import dev.vladefined.taskbridge.core.Task;
  * These events are not documented; if a version stops sending them, the bridge simply sees
  * no background work and applies the shorter limit. The total time is capped at the task's
  * timeout. If the agent has answered, nothing runs in the background and the process still
- * has not exited after {@code exit-grace}, it is stopped and the answer is kept.
+ * has not exited after {@code exit-grace}, it is stopped and the answer is kept. If it answers
+ * while background commands still run, it is asked once to stop the ones it no longer needs
+ * (see {@link #await}).
  */
 @Component
 public class ClaudeRunner {
@@ -152,9 +154,11 @@ public class ClaudeRunner {
         }
         RunResult parsed = wait.failure() != null
                 ? new RunResult(false, wait.failure() + tail(stderr), null, null)
-                : parse(wait.stoppedAfterAnswer() ? 0 : exitValue(p), stdout, stderr);
+                : parse(wait.stoppedAfterAnswer() ? 0 : exitValue(p), stdout, stderr, session.cleanupAskedAt());
         if (wait.note() != null) {
-            parsed = new RunResult(parsed.ok(), parsed.text() + "\n\n[bridge] " + wait.note(),
+            // a limit stopped the process after the answer: keep the answer, but whatever the
+            // agent still had running was cut off, so this is not a clean success
+            parsed = new RunResult(false, parsed.text() + "\n\n[bridge] " + wait.note(),
                     parsed.sessionId(), parsed.outputFile());
         }
         try {
@@ -210,12 +214,20 @@ public class ClaudeRunner {
      * <li>exit: the agent answered, stdin is closed and nothing runs in the background,
      *     yet the process is still there after {@code runner.exit-grace}. The answer is
      *     already written, so this one is not a failure.</li>
-     * <li>answered, but a background command still runs: no new line for
-     *     {@code runner.answered-background-timeout}. The agent may be waiting for it or
-     *     may have left it behind; either way the process is stopped and the answer kept.</li>
      * </ul>
-     * {@code keep_alive} lines do not count as output. Whenever a limit stops the process after
-     * the agent answered, the answer is kept and a note says why the process was stopped.
+     * {@code keep_alive} lines do not count as output.
+     *
+     * <p>Cleanup. When the agent answers while Claude Code still reports background commands,
+     * the bridge sends it one fixed message (once per task, no owner approval: it only asks the
+     * agent to stop its own commands) listing them and the limits, and asks it to stop the ones
+     * it no longer needs. Claude Code in {@code -p} mode waits for its background commands
+     * before exiting, so a forgotten monitor would otherwise keep the task "running" until a
+     * limit. If the agent stops them, the process exits right away; if it keeps one, it has
+     * decided to wait for it and the background idle limit applies. The reply to this message
+     * goes to the transcript only, not into the result.
+     *
+     * <p>Whenever a limit stops the process after the agent answered, the answer is kept, a note
+     * says why, and the run is reported as not ok: something the agent kept was cut off.
      */
     Wait await(Process p, LiveSession session, Duration timeout) {
         BridgeProperties.Runner rc = props.runner();
@@ -226,19 +238,25 @@ public class ClaudeRunner {
             while (p.isAlive()) {
                 long now = System.nanoTime();
                 long answeredAt = watcher.lastResultOffset(json);
+                boolean background = watcher.backgroundTasks() > 0;
                 if (answeredAt >= 0) {
+                    if (background) {
+                        session.askToCleanUpIfAnswered(answeredAt,
+                                cleanupMessage(watcher.backgroundDescriptions(),
+                                        Duration.ofNanos(Math.max(0, deadline - now)), rc.backgroundIdleTimeout()),
+                                json);
+                    }
                     session.closeIfAnsweredAfterLastMessage(answeredAt);
                 }
-                // stdin is closed only after an answer, so from here on there is one to keep
-                boolean answered = session.isClosed() && answeredAt >= 0;
-                boolean background = watcher.backgroundTasks() > 0;
+                // stdin is closed, or the cleanup message sent, only after an answer to everything
+                // the owner sent, so from here on there is an answer to keep
+                boolean answered = answeredAt >= 0 && (session.isClosed() || session.cleanupAskedAt() >= 0);
                 if (now > deadline) {
                     kill(p);
                     String why = "Timed out after " + minutes(timeout) + " (total limit)";
                     return answered ? Wait.stoppedAfterAnswer(why) : Wait.failed(why);
                 }
-                Duration idle = answered && background ? rc.answeredBackgroundTimeout()
-                        : background ? rc.backgroundIdleTimeout() : rc.idleTimeout();
+                Duration idle = background ? rc.backgroundIdleTimeout() : rc.idleTimeout();
                 if (now - watcher.lastGrowthNanos() > idle.toNanos()) {
                     kill(p);
                     String why = "No output for " + minutes(idle)
@@ -261,6 +279,23 @@ public class ClaudeRunner {
             kill(p);
             return Wait.failed("Interrupted");
         }
+    }
+
+    /**
+     * The one message the bridge itself sends: the agent answered, but commands it started in
+     * the background are still running. Fixed text plus descriptions Claude Code reported.
+     */
+    public static String cleanupMessage(List<String> tasks, Duration left, Duration backgroundIdle) {
+        String list = tasks.isEmpty() ? "(Claude Code did not name them)"
+                : String.join("; ", tasks.stream().map(t -> "\"" + t + "\"").toList());
+        Duration limit = left.compareTo(backgroundIdle) < 0 ? left : backgroundIdle;
+        return "[bridge] You have answered, but commands you started in the background are still running: "
+                + list + ". Stop the ones you no longer need. If you still need one (you are waiting for its "
+                + "result), keep it and say so in one line. Note: this task ends, and every command it started "
+                + "is killed, in at most " + minutes(limit) + " (sooner if nothing new happens for "
+                + minutes(backgroundIdle) + "). If a command you keep may need longer, or must keep running "
+                + "after the task (a server), say so as a warning to the user. This message is from the bridge, "
+                + "not from the user; do not repeat your answer.";
     }
 
     /** How waiting ended: a failure text, or null; and whether the process was stopped after answering. */
@@ -311,6 +346,7 @@ public class ClaudeRunner {
         private final List<StreamLog.Insert> delivered = new ArrayList<>();
         private long lastSentAt;
         private boolean closed;
+        private long cleanupAskedAt = -1;
 
         public LiveSession(OutputStream stdin, Path stdout) {
             this.stdin = stdin;
@@ -319,6 +355,26 @@ public class ClaudeRunner {
 
         /** @return the stream offset at sending time, or -1 if stdin is closed */
         public synchronized long send(String text, ObjectMapper json) {
+            return send(text, json, false);
+        }
+
+        /**
+         * Sends the bridge's cleanup message, once per task, if the answer at {@code resultOffset}
+         * was written after the last message (so nothing from the owner is still unanswered).
+         */
+        public synchronized void askToCleanUpIfAnswered(long resultOffset, String text, ObjectMapper json) {
+            if (cleanupAskedAt < 0 && !closed && resultOffset >= lastSentAt) {
+                long at = send(text, json, true);
+                cleanupAskedAt = at >= 0 ? at : Long.MAX_VALUE;
+            }
+        }
+
+        /** Where the cleanup message was sent (its reply is not part of the result), or -1. */
+        public synchronized long cleanupAskedAt() {
+            return cleanupAskedAt == Long.MAX_VALUE ? -1 : cleanupAskedAt;
+        }
+
+        private long send(String text, ObjectMapper json, boolean fromBridge) {
             if (closed) {
                 return -1;
             }
@@ -333,7 +389,7 @@ public class ClaudeRunner {
                 stdin.flush();
                 lastSentAt = offset;
                 if (!delivered.isEmpty() || offset > 0) {
-                    delivered.add(new StreamLog.Insert(offset, text));
+                    delivered.add(new StreamLog.Insert(offset, text, fromBridge));
                 } else {
                     delivered.add(null);      // the task itself, not an added message
                 }
@@ -394,6 +450,7 @@ public class ClaudeRunner {
         /** Start offset of the last background_tasks_changed line, or -1. */
         private long lastBackgroundChange = -1;
         private int backgroundTasks;
+        private List<String> backgroundDescriptions = List.of();
         private long lastGrowthNanos;
 
         public ResultWatcher(Path file) {
@@ -414,6 +471,11 @@ public class ClaudeRunner {
         /** Background commands running as of the last {@code background_tasks_changed} event. */
         public int backgroundTasks() {
             return backgroundTasks;
+        }
+
+        /** What Claude Code calls the running background commands (may be empty). */
+        public List<String> backgroundDescriptions() {
+            return backgroundDescriptions;
         }
 
         /** When the stream last got a line other than keep_alive (System.nanoTime), or when watching started. */
@@ -484,6 +546,14 @@ public class ClaudeRunner {
                         && "background_tasks_changed".equals(n.path("subtype").asText())) {
                     JsonNode tasks = n.path("tasks");
                     backgroundTasks = tasks.isArray() ? tasks.size() : 0;
+                    List<String> names = new ArrayList<>();
+                    tasks.forEach(t -> {
+                        String d = t.path("description").asText("").strip();
+                        if (!d.isEmpty() && names.size() < 10) {
+                            names.add(d.length() > 120 ? d.substring(0, 120) + "…" : d);
+                        }
+                    });
+                    backgroundDescriptions = List.copyOf(names);
                     lastBackgroundChange = lineStart;
                 }
             } catch (IOException ignored) {
@@ -511,10 +581,14 @@ public class ClaudeRunner {
     }
 
     RunResult parse(int exitCode, Path stdout, Path stderr) {
+        return parse(exitCode, stdout, stderr, -1);
+    }
+
+    RunResult parse(int exitCode, Path stdout, Path stderr, long skipReplyAfter) {
         try {
             long size = Files.size(stdout);
             if (size > 0 && size <= MAX_PARSE_BYTES) {
-                StreamLog.Final fin = StreamLog.findFinal(stdout, json);
+                StreamLog.Final fin = StreamLog.findFinal(stdout, json, skipReplyAfter);
                 if (fin != null) {
                     return new RunResult(exitCode == 0 && !fin.isError(), fin.result(), fin.sessionId(), null);
                 }

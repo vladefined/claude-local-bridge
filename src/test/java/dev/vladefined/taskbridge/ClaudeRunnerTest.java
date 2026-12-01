@@ -77,15 +77,10 @@ class ClaudeRunnerTest {
 
     static ClaudeRunner limitedRunner(Path dir, List<String> command, Duration total, Duration idle,
                                       Duration backgroundIdle, Duration exitGrace) {
-        return limitedRunner(dir, command, total, idle, backgroundIdle, exitGrace, Duration.ofMinutes(30));
-    }
-
-    static ClaudeRunner limitedRunner(Path dir, List<String> command, Duration total, Duration idle,
-                                      Duration backgroundIdle, Duration exitGrace, Duration answeredBackground) {
         BridgeProperties props = new BridgeProperties(PROPS.hmacSecret(), PROPS.maxClockSkew(),
                 PROPS.approvalTtl(), 3000, 3500, null, null,
                 new BridgeProperties.Runner(command, total, dir.resolve("out").toString(), Duration.ofDays(30), "",
-                        idle, backgroundIdle, exitGrace, answeredBackground), PROPS.folders());
+                        idle, backgroundIdle, exitGrace), PROPS.folders());
         return new ClaudeRunner(props, new ObjectMapper());
     }
 
@@ -125,27 +120,55 @@ class ClaudeRunnerTest {
     }
 
     @Test
-    void processLeftInTheBackgroundAfterTheAnswerIsStoppedAndTheAnswerKept(@TempDir Path dir) {
-        // after answering, a background command never ends and only keep_alive lines arrive:
-        // those do not count as output, so the after-answer limit (2 s) applies, not the
-        // background idle limit (5 min)
+    void agentIsAskedToStopWhatItLeftInTheBackground(@TempDir Path dir) throws Exception {
+        // answered with a background command still running: the bridge asks once, the agent
+        // stops it and the process exits at once; its reply stays out of the result
         long t0 = System.nanoTime();
         var res = limitedRunner(dir, FakeClaude.command(1, 50, 0, 0, "leftover"), Duration.ofMinutes(5),
-                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(1), Duration.ofSeconds(2))
+                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(30))
                 .run(task(RunMode.NEW, null, "x"), new Folder(dir.toString(), List.of(), null));
         assertThat(res.ok()).isTrue();
-        assertThat(res.text()).startsWith("done: x")
-                .contains("[bridge] No output for 2 s while background commands were running after the agent had answered");
+        assertThat(res.text()).isEqualTo("done: x");
         assertThat(Duration.ofNanos(System.nanoTime() - t0)).isLessThan(Duration.ofSeconds(20));
+        assertThat(res.outputFile().resolveSibling("abc.log.txt")).content()
+                .contains("The bridge asked the agent", "\"server\"");
+    }
+
+    @Test
+    void whatTheAgentKeepsRunsUnderTheBackgroundLimit(@TempDir Path dir) {
+        // the agent keeps the command: the background limit (2 s here) stops it later, the
+        // answer is kept, and the run is not ok because the kept command was cut off
+        var res = limitedRunner(dir, FakeClaude.command(1, 50, 0, 0, "keep"), Duration.ofMinutes(5),
+                Duration.ofMinutes(5), Duration.ofSeconds(2), Duration.ofSeconds(1))
+                .run(task(RunMode.NEW, null, "x"), new Folder(dir.toString(), List.of(), null));
+        assertThat(res.ok()).isFalse();
+        assertThat(res.text()).startsWith("done: x").doesNotContain("keeping the server")
+                .contains("[bridge] No output for 2 s while background commands were running after the agent had answered");
+    }
+
+    @Test
+    void agentThatDoesNotReplyIsStoppedByTheBackgroundLimit(@TempDir Path dir) {
+        var res = limitedRunner(dir, FakeClaude.command(1, 50, 0, 0, "deaf"), Duration.ofMinutes(5),
+                Duration.ofMinutes(5), Duration.ofSeconds(2), Duration.ofSeconds(1))
+                .run(task(RunMode.NEW, null, "x"), new Folder(dir.toString(), List.of(), null));
+        assertThat(res.ok()).isFalse();
+        assertThat(res.text()).startsWith("done: x").contains("[bridge] No output for 2 s");
     }
 
     @Test
     void totalLimitAfterTheAnswerKeepsTheAnswer(@TempDir Path dir) {
-        var res = limitedRunner(dir, FakeClaude.command(1, 50, 0, 0, "leftover"), Duration.ofSeconds(3),
-                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(1), Duration.ofMinutes(5))
+        var res = limitedRunner(dir, FakeClaude.command(1, 50, 0, 0, "keep"), Duration.ofSeconds(3),
+                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(1))
                 .run(task(RunMode.NEW, null, "x"), new Folder(dir.toString(), List.of(), null));
-        assertThat(res.ok()).isTrue();
+        assertThat(res.ok()).isFalse();
         assertThat(res.text()).startsWith("done: x").contains("[bridge] Timed out after 3 s (total limit)");
+    }
+
+    @Test
+    void cleanupMessageNamesTheCommandsAndTheLimit() {
+        String m = ClaudeRunner.cleanupMessage(List.of("dev server", "monitor"), Duration.ofMinutes(40),
+                Duration.ofHours(2));
+        assertThat(m).contains("\"dev server\"; \"monitor\"", "in at most 40 min", "warning");
     }
 
     @Test
