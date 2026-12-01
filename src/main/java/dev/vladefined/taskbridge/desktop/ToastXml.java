@@ -26,18 +26,26 @@ public final class ToastXml {
      * @param protocolButtons true: buttons call {@code claude-bridge:approve/TOKEN}, handled in the
      *                        background with no browser; false: buttons open the local page
      * @param previewChars if the text is longer, "Approve" is replaced by "Open": you only
-     *                     approve from the toast what the toast can show in full.
+     *                     approve from the toast what the toast can show in full (see {@link #body}).
      */
     public static String build(UiText ui, Task t, String pageUrl, boolean protocolButtons, int previewChars) {
-        boolean fits = t.text().length() <= previewChars;
-        String preview = fits ? t.text() : t.text().substring(0, previewChars) + "…";
+        return build(ui, t, pageUrl, protocolButtons, previewChars, false);
+    }
+
+    /**
+     * @param approveTruncated true: "Approve" stays in the toast even when the text is longer than
+     *                         {@code previewChars}; the toast says how much of it is not shown
+     */
+    public static String build(UiText ui, Task t, String pageUrl, boolean protocolButtons, int previewChars,
+                               boolean approveTruncated) {
+        boolean fits = approveTruncated || t.text().length() <= previewChars;
         String approve = fits
                 ? action(ui.t("toast.approve"), decision(t, pageUrl, protocolButtons, "approve"))
                 : action(ui.t("toast.open"), pageUrl);
         return "<toast scenario=\"reminder\" activationType=\"protocol\" launch=\"" + esc(pageUrl) + "\">"
                 + "<visual><binding template=\"ToastGeneric\">"
                 + "<text>" + esc(ui.t("task.title", t.id()) + " → " + t.folder()) + "</text>"
-                + "<text>" + esc(preview) + "</text>"
+                + body(ui, t.text(), previewChars)
                 + "<text placement=\"attribution\">" + esc((t.extraToolList().isEmpty() ? ""
                         : "⚠️ +" + String.join(", ", t.extraToolList()) + " · ")
                         + ui.t("toast.from", t.sender()) + " · " + t.shortHash()) + "</text>"
@@ -51,15 +59,19 @@ public final class ToastXml {
     /** Approval toast for a message to a running task. Long text: "Open" instead of "Send", as for tasks. */
     public static String message(UiText ui, Task t, TaskMessage m, String pageUrl, boolean protocolButtons,
                                  int previewChars) {
-        boolean fits = m.text().length() <= previewChars;
-        String preview = fits ? m.text() : m.text().substring(0, previewChars) + "…";
+        return message(ui, t, m, pageUrl, protocolButtons, previewChars, false);
+    }
+
+    public static String message(UiText ui, Task t, TaskMessage m, String pageUrl, boolean protocolButtons,
+                                 int previewChars, boolean approveTruncated) {
+        boolean fits = approveTruncated || m.text().length() <= previewChars;
         String send = fits
                 ? action(ui.t("toast.send"), decision(m.desktopToken(), pageUrl, protocolButtons, "approve"))
                 : action(ui.t("toast.open"), pageUrl);
         return "<toast scenario=\"reminder\" activationType=\"protocol\" launch=\"" + esc(pageUrl) + "\">"
                 + "<visual><binding template=\"ToastGeneric\">"
                 + "<text>" + esc(ui.t("toast.msg.title", t.id()) + " → " + t.folder()) + "</text>"
-                + "<text>" + esc(preview) + "</text>"
+                + body(ui, m.text(), previewChars)
                 + "<text placement=\"attribution\">" + esc(ui.t("toast.from", m.sender()) + " · " + m.shortHash()) + "</text>"
                 + "</binding></visual>"
                 + "<actions>" + send
@@ -113,6 +125,54 @@ public final class ToastXml {
                 + (launch.isEmpty() ? "" : "<text placement=\"attribution\">" + esc(ui.t("toast.open-output")) + "</text>")
                 + "</binding></visual>"
                 + "</toast>";
+    }
+
+    /** Up to this length the text goes in the toast's own text line, as it always did. */
+    static final int PLAIN_CHARS = 200;
+    /** One adaptive block of a long text; a block of this size showed in full on Windows (01.12.2026). */
+    static final int BLOCK_CHARS = 300;
+
+    /**
+     * The text to approve. A toast's own text lines show only about 4 lines, so a longer text
+     * goes into adaptive {@code <group>} blocks, which show it whole (checked live on Windows).
+     * Longer than {@code previewChars}: only the first {@code previewChars} characters, with a line
+     * saying so; the caller then offers "Open" instead of "Approve" unless told otherwise.
+     */
+    static String body(UiText ui, String text, int previewChars) {
+        if (text.length() <= PLAIN_CHARS) {
+            return "<text>" + esc(text) + "</text>";
+        }
+        boolean cut = text.length() > previewChars;
+        String shown = cut ? text.substring(0, previewChars) + "…" : text;
+        StringBuilder sb = new StringBuilder("<text>" + esc(cut
+                ? ui.t("toast.text-cut", previewChars, text.length())
+                : ui.t("toast.text-below", text.length())) + "</text>");
+        for (String block : blocks(shown, BLOCK_CHARS)) {
+            sb.append("<group><subgroup><text hint-style=\"body\" hint-wrap=\"true\">")
+                    .append(esc(block)).append("</text></subgroup></group>");
+        }
+        return sb.toString();
+    }
+
+    /** Splits text into pieces of at most {@code max} chars, at a line break or a space where possible. */
+    public static java.util.List<String> blocks(String text, int max) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String rest = text.strip();
+        while (rest.length() > max) {
+            int cut = rest.lastIndexOf('\n', max);
+            if (cut < max / 2) {
+                cut = rest.lastIndexOf(' ', max);
+            }
+            if (cut < max / 2) {
+                cut = max;
+            }
+            out.add(rest.substring(0, cut).strip());
+            rest = rest.substring(cut).strip();
+        }
+        if (!rest.isEmpty()) {
+            out.add(rest);
+        }
+        return out;
     }
 
     private static String decision(Task t, String pageUrl, boolean protocolButtons, String what) {

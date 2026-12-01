@@ -59,6 +59,7 @@ public class DesktopChannel implements ApprovalChannel, SmartLifecycle {
     private final UiText ui;
     private final int port;
     private final int previewChars;
+    private final boolean approveTruncated;
     private final boolean windows;
     private final boolean wantProtocol;
     private volatile boolean protocolReady;
@@ -82,6 +83,7 @@ public class DesktopChannel implements ApprovalChannel, SmartLifecycle {
         this.toaster = toaster;
         this.port = props.desktop().port();
         this.previewChars = props.desktop().toastPreviewChars();
+        this.approveTruncated = props.desktop().toastApproveTruncated();
         this.windows = windows;
         this.wantProtocol = props.desktop().protocolButtons();
         if (!windows) {
@@ -96,7 +98,7 @@ public class DesktopChannel implements ApprovalChannel, SmartLifecycle {
     @Override
     public void requestApproval(Task t) {
         if (windows) {
-            toaster.show(t.id(), ToastXml.build(ui, t, pageUrl(t), protocolReady, previewChars));
+            toaster.show(t.id(), ToastXml.build(ui, t, pageUrl(t), protocolReady, previewChars, approveTruncated));
         }
     }
 
@@ -122,7 +124,7 @@ public class DesktopChannel implements ApprovalChannel, SmartLifecycle {
     public void requestMessageApproval(Task t, TaskMessage m, java.util.List<String> since,
                                        java.util.List<String> recent) {
         if (windows) {
-            toaster.show(m.id(), ToastXml.message(ui, t, m, pageUrl(m), protocolReady, previewChars));
+            toaster.show(m.id(), ToastXml.message(ui, t, m, pageUrl(m), protocolReady, previewChars, approveTruncated));
         }
     }
 

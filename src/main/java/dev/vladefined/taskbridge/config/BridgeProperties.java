@@ -52,9 +52,16 @@ public record BridgeProperties(
     public record Desktop(
             @DefaultValue("false") boolean enabled,
             @DefaultValue("8766") int port,
-            @DefaultValue("300") int toastPreviewChars,
+            /** Longest text a toast shows in full (in adaptive blocks), so it can be approved there. */
+            @DefaultValue("1200") int toastPreviewChars,
             /** Toast buttons decide in the background via a claude-bridge: URL handler, no browser. */
-            @DefaultValue("true") boolean protocolButtons) {
+            @DefaultValue("true") boolean protocolButtons,
+            /**
+             * false (default): a text longer than {@code toastPreviewChars} can only be approved on
+             * the local page, where it is shown in full. true: "Approve" stays in the toast and the
+             * toast says how much of the text it does not show.
+             */
+            @DefaultValue("false") boolean toastApproveTruncated) {
     }
 
     public record Runner(

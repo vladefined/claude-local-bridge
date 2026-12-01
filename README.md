@@ -91,6 +91,12 @@ POSTs the decision to the local page, so no browser tab opens. Clicking the toas
 body still opens the page. Set `bridge.desktop.protocol-buttons: false` to have the
 buttons open the page instead.
 
+A toast shows up to 1200 characters of a task or message (`toast-preview-chars`): a long
+text goes into extra blocks of the toast, which Windows shows whole. A longer text can by
+default only be approved on the local page, where it is shown in full; with
+`$env:BRIDGE_TOAST_APPROVE_TRUNCATED = "true"` (or `bridge.desktop.toast-approve-truncated`)
+"Approve" stays in the toast, which shows the first part and says how much is cut.
+
 Claude is asked (via `--append-system-prompt`, configurable as
 `bridge.runner.summary-prompt`) to end with a `SUMMARY:` line. It is shown first in
 Telegram and in a toast when the task finishes, and returned as `summary` by the API.
@@ -179,7 +185,7 @@ Telegram and in a Windows toast, real `claude -p` runs, live progress, messages 
 running task, folder access requests, and a 7-minute background command that the idle
 limit correctly let finish.
 
-85 unit and integration tests, including runs against a fake `claude` binary through the
+88 unit and integration tests, including runs against a fake `claude` binary through the
 HTTP API, the local approval page and the client.
 
 Planned: a remote MCP endpoint so any Claude chat can submit tasks.

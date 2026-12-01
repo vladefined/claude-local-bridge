@@ -72,4 +72,27 @@ class DesktopChannelTest {
         String xml = ToastXml.build(EN, task("x".repeat(500)), "http://127.0.0.1:8766/t/tok", false, 300);
         assertThat(xml).doesNotContain("/approve").contains("Open in full").contains("/reject");
     }
+
+    @Test
+    void longerTextIsShownWholeInBlocksAndCanBeApproved() {
+        String text = ("word ".repeat(100) + "\n").repeat(2).strip() + " END";
+        String xml = ToastXml.build(EN, task(text), "http://127.0.0.1:8766/t/tok", true, 1200);
+        assertThat(xml).contains("claude-bridge:approve/tok").contains("<group><subgroup>")
+                .contains("Full text (" + text.length() + " characters)").contains("END");
+        String joined = String.join(" ", ToastXml.blocks(text, 300));
+        assertThat(joined.replaceAll("\\s+", " ")).isEqualTo(text.replaceAll("\\s+", " "));
+        assertThat(ToastXml.blocks(text, 300)).allSatisfy(b -> assertThat(b.length()).isLessThanOrEqualTo(300));
+    }
+
+    @Test
+    void shortTextKeepsThePlainLayout() {
+        assertThat(ToastXml.build(EN, task("hi"), "http://127.0.0.1:8766/t/tok", true, 1200)).doesNotContain("<group>");
+    }
+
+    @Test
+    void approveTruncatedKeepsTheButtonAndSaysWhatIsCut() {
+        String xml = ToastXml.build(EN, task("y".repeat(2000)), "http://127.0.0.1:8766/t/tok", true, 1200, true);
+        assertThat(xml).contains("claude-bridge:approve/tok").contains("First 1200 of 2000 characters")
+                .doesNotContain("Open in full");
+    }
 }
