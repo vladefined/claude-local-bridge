@@ -188,7 +188,7 @@ Telegram and in a Windows toast, real `claude -p` runs, live progress, messages 
 running task, folder access requests, and a 7-minute background command that the idle
 limit correctly let finish.
 
-89 unit and integration tests, including runs against a fake `claude` binary through the
+90 unit and integration tests, including runs against a fake `claude` binary through the
 HTTP API, the local approval page and the client.
 
 Planned: a remote MCP endpoint so any Claude chat can submit tasks.
