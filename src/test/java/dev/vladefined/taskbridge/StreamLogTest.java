@@ -54,6 +54,23 @@ class StreamLogTest {
     }
 
     @Test
+    void summaryOfTheTaskSurvivesALaterTurnWithoutOne(@TempDir Path dir) throws Exception {
+        // the agent answered with a summary; a background command ended later and the agent
+        // commented on it without one: the task's summary is kept, and STEP markers go
+        String r1 = "{\"type\":\"result\",\"result\":\"STEP 2: check\\n\\nServer works.\\n\\nSUMMARY: started it\",\"session_id\":\"s\"}\n";
+        String r2 = "{\"type\":\"result\",\"result\":\"The server has stopped.\",\"session_id\":\"s\"}\n";
+        StreamLog.Final f = StreamLog.findFinal(write(dir, r1 + r2), json);
+        assertThat(f.result()).isEqualTo("Server works.\n\nThe server has stopped.\n\nSUMMARY: started it");
+    }
+
+    @Test
+    void onlyLeadingMarkerLinesAreRemoved() {
+        assertThat(StreamLog.withoutProgressLines("PLAN: a; b\n**STEP 1:** a\n\nStep 1: open the file"))
+                .isEqualTo("Step 1: open the file");
+        assertThat(StreamLog.withoutProgressLines("Done.\nSTEP 2: not a marker here")).isEqualTo("Done.\nSTEP 2: not a marker here");
+    }
+
+    @Test
     void objectWithoutResultTypeIsNotAnAnswer(@TempDir Path dir) throws Exception {
         assertThat(StreamLog.findFinal(
                 write(dir, "{\"result\":\"ok\",\"session_id\":\"s\",\"is_error\":false}\r\n"), json)).isNull();
@@ -122,7 +139,7 @@ class StreamLogTest {
     void severalAnswersAreJoined(@TempDir Path dir) throws Exception {
         String two = STREAM + "{\"type\":\"result\",\"is_error\":false,\"result\":\"late answer\",\"session_id\":\"s-1\"}\n";
         assertThat(StreamLog.findFinal(write(dir, two), json).result())
-                .isEqualTo("Готово.\n\nlate answer");
+                .isEqualTo("Готово.\n\nlate answer\n\nSUMMARY: Прочитал run.py.");
     }
 
     @Test

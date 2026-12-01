@@ -14,6 +14,7 @@ import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -202,13 +203,37 @@ public final class StreamLog {
             return null;
         }
         List<String> parts = new ArrayList<>();
+        String earlierSummary = null;
         for (int i = 0; i < results.size(); i++) {
-            String r = i < results.size() - 1 ? Summary.split(results.get(i)).body() : results.get(i);
+            String r = withoutProgressLines(results.get(i));
+            if (i < results.size() - 1) {
+                Summary.Split split = Summary.split(r);
+                r = split.body();
+                earlierSummary = split.summary() != null ? split.summary() : earlierSummary;
+            } else if (earlierSummary != null && Summary.split(r).summary() == null) {
+                // a later turn (after a background command ended) without its own summary:
+                // keep the one the agent gave for the task
+                r = r.stripTrailing() + "\n\nSUMMARY: " + earlierSummary;
+            }
             if (!r.isBlank() || i == results.size() - 1) {
                 parts.add(r);
             }
         }
         return new Final(String.join("\n\n", parts), error[0], session[0]);
+    }
+
+    // "PLAN: ..." / "STEP 2: ..." lines the agent writes for the progress view, in the exact
+    // form the bridge asks for; only at the start of an answer, where they are markers, not content
+    private static final Pattern PROGRESS_MARKER = Pattern.compile("^[*_]*(?:PLAN|STEP\\s+\\d{1,3})[*_]*\\s*:.*$");
+
+    /** The answer without the leading PLAN/STEP marker lines. */
+    public static String withoutProgressLines(String text) {
+        String[] lines = text.split("\n", -1);
+        int i = 0;
+        while (i < lines.length && (lines[i].isBlank() || PROGRESS_MARKER.matcher(lines[i].strip()).matches())) {
+            i++;
+        }
+        return i == 0 ? text : String.join("\n", java.util.Arrays.copyOfRange(lines, i, lines.length));
     }
 
     /** True for a {@code result} event: the agent's answer at the end of a turn. */
