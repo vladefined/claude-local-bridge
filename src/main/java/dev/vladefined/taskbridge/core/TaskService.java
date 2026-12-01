@@ -164,9 +164,13 @@ public class TaskService {
             throw new IllegalArgumentException("cursor is required: read GET /tasks/" + taskId
                     + "/progress first and send its cursor");
         }
-        if (task.status() != TaskStatus.RUNNING || !runner.isLive(taskId)) {
+        if (task.status() != TaskStatus.RUNNING) {
             throw new Conflict("task " + taskId + " is not running (status " + task.status()
                     + "); send a new task with mode continue instead", -1);
+        }
+        if (!runner.isLive(taskId)) {
+            throw new Conflict("task " + taskId + " has answered and no longer takes messages; it is"
+                    + " finishing. Wait for it to end, then send a new task with mode continue", -1);
         }
         Path stream = runner.runningStdout(task);
         int behind;

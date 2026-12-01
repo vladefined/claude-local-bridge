@@ -41,9 +41,9 @@ public final class FakeClaude {
         // after answering, report a background command that never ends and send only keep_alive
         // lines, like a process left behind by the agent. Asked to clean up, "leftover" stops it
         // (then behaves normally); "keep" answers that it still needs it and goes on idling;
-        // "deaf" never answers.
+        // "deaf" never answers; "keepstop" keeps it like "keep" and stops it on the next message.
         String mode = args.length > 4 ? args[4] : "normal";
-        boolean leftover = List.of("leftover", "keep", "deaf").contains(mode);
+        boolean leftover = List.of("leftover", "keep", "deaf", "keepstop").contains(mode);
         LinkedBlockingQueue<Object> in = new LinkedBlockingQueue<>();
         Thread reader = new Thread(() -> {
             try (BufferedReader r = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
@@ -125,7 +125,22 @@ public final class FakeClaude {
             } else {
                 emit(obj("result").put("subtype", "success").put("is_error", false)
                         .put("result", "keeping the server").put("session_id", "fake-1"));
-                while (true) {
+                while ("keepstop".equals(mode)) {
+                    Object m = in.poll(200, TimeUnit.MILLISECONDS);
+                    emit(obj("keep_alive"));
+                    if (m == EOF) {
+                        return;
+                    }
+                    if (m != null) {
+                        ObjectNode none = obj("system").put("subtype", "background_tasks_changed");
+                        none.putArray("tasks");
+                        emit(none);
+                        emit(obj("result").put("subtype", "success").put("is_error", false)
+                                .put("result", "stopped on request: " + m).put("session_id", "fake-1"));
+                        break;
+                    }
+                }
+                while ("keep".equals(mode)) {
                     Thread.sleep(200);
                     emit(obj("keep_alive"));
                 }

@@ -147,6 +147,31 @@ class ClaudeRunnerTest {
     }
 
     @Test
+    void whatTheAgentKeepsCanStillBeStoppedByAMessage(@TempDir Path dir) throws Exception {
+        // the agent answered and kept a server: the task stays open for messages, so the owner
+        // can still tell it to stop the server, and the run then ends without waiting for a limit
+        ClaudeRunner runner = limitedRunner(dir, FakeClaude.command(1, 50, 0, 0, "keepstop"),
+                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(1));
+        Task t = task(RunMode.NEW, null, "x");
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        var future = pool.submit(() -> runner.run(t, new Folder(dir.toString(), List.of(), null)));
+        Path stream = runner.runningStdout(t);
+        long until = System.currentTimeMillis() + 20_000;
+        while (!(Files.exists(stream) && Files.readString(stream).contains("keeping the server"))) {
+            assertThat(System.currentTimeMillis()).isLessThan(until);
+            Thread.sleep(50);
+        }
+        assertThat(runner.isLive("abc")).isTrue();
+        assertThat(runner.deliver("abc", "stop the server")).isPositive();
+
+        var res = future.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        pool.shutdown();
+        assertThat(res.ok()).isTrue();
+        assertThat(res.text()).startsWith("done: x").contains("stopped on request: stop the server")
+                .doesNotContain("keeping the server");
+    }
+
+    @Test
     void agentThatDoesNotReplyIsStoppedByTheBackgroundLimit(@TempDir Path dir) {
         var res = limitedRunner(dir, FakeClaude.command(1, 50, 0, 0, "deaf"), Duration.ofMinutes(5),
                 Duration.ofMinutes(5), Duration.ofSeconds(2), Duration.ofSeconds(1))

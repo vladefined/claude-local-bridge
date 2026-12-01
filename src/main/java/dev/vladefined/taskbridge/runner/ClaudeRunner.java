@@ -246,7 +246,11 @@ public class ClaudeRunner {
                                         Duration.ofNanos(Math.max(0, deadline - now)), rc.backgroundIdleTimeout()),
                                 json);
                     }
-                    session.closeIfAnsweredAfterLastMessage(answeredAt);
+                    // while commands it started still run, the agent can still be told something
+                    // (stop the server); stdin is closed once they are gone and all is answered
+                    if (!background) {
+                        session.closeIfAnsweredAfterLastMessage(answeredAt);
+                    }
                 }
                 // stdin is closed, or the cleanup message sent, only after an answer to everything
                 // the owner sent, so from here on there is an answer to keep
