@@ -92,7 +92,16 @@ public record BridgeProperties(
              * After the agent has answered, stdin is closed and nothing runs in the
              * background, the process is stopped if it has not exited within this time.
              */
-            @DefaultValue("30s") Duration exitGrace) {
+            @DefaultValue("30s") Duration exitGrace,
+            /**
+             * Notes file in each folder (e.g. BRIDGE.md); empty (default) turns notes off. With a
+             * name set, every task is told to read the file first, and after a task that ended
+             * well the bridge resumes a copy of its session in the background and has the agent
+             * record there what it did, where and how. That run may change only this file.
+             */
+            @DefaultValue("") String notesFile,
+            /** Limit for one notes run. */
+            @DefaultValue("10m") Duration notesTimeout) {
 
         public static final String DEFAULT_SUMMARY_PROMPT =
                 "If the task has more than one stage, first write a line that starts with PLAN: and lists "
@@ -106,7 +115,7 @@ public record BridgeProperties(
         public Runner(List<String> command, Duration defaultTimeout, String outputDir,
                       Duration outputRetention, String summaryPrompt) {
             this(command, defaultTimeout, outputDir, outputRetention, summaryPrompt,
-                    Duration.ofMinutes(5), Duration.ofHours(2), Duration.ofSeconds(30));
+                    Duration.ofMinutes(5), Duration.ofHours(2), Duration.ofSeconds(30), "", Duration.ofMinutes(10));
         }
 
         @ConstructorBinding
@@ -114,6 +123,9 @@ public record BridgeProperties(
             if (summaryPrompt != null && summaryPrompt.matches("(?s).*[\"%^&|<>!\r\n].*")) {
                 throw new IllegalStateException(
                         "bridge.runner.summary-prompt must not contain \" % ^ & | < > ! or line breaks");
+            }
+            if (notesFile != null && !notesFile.isEmpty() && !notesFile.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
+                throw new IllegalStateException("bridge.runner.notes-file must be a plain file name such as BRIDGE.md");
             }
         }
     }
