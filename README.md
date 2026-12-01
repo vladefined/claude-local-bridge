@@ -121,6 +121,20 @@ after `wait` seconds (at most 50, below Cloudflare's 100 s request limit). `vers
 with every progress answer; keep-alive lines in the agent's output do not change it. The
 query is part of the signed path.
 
+### Notes between tasks (BRIDGE.md)
+
+A task in `new` mode starts from a clean session and has to rediscover the code base. With
+`BRIDGE_NOTES_FILE=BRIDGE.md` (or `bridge.runner.notes-file`), every task is told that this
+file in its folder holds notes from earlier bridge runs and to read it first. After a task that
+ended well, once the result has gone out, the bridge resumes a *copy* of its session
+(`--resume <id> --fork-session`) in the background and asks the agent to record there what was
+done, where and how: merged with what is already there, outdated parts removed, no secrets.
+That run may only read and edit this one file (`Read,Grep,Glob,Edit(./BRIDGE.md),Write(./BRIDGE.md)`)
+and is told not to commit it. It never delays anything: a new task in the same folder stops it,
+and it is stopped after `bridge.runner.notes-timeout` (10 min). Its output goes to
+`outputs/<folder>/_notes/<task id>.txt`. The file is meant to stay local; add it to
+`.git/info/exclude` to keep it out of `git status`.
+
 ### Adding to a running task
 
 Input is `--input-format stream-json` as well: the task is the first user message and

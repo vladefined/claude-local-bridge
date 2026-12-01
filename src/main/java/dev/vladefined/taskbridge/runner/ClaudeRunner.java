@@ -100,8 +100,12 @@ public class ClaudeRunner {
                 cmd.add(task.resumeSessionId());
             }
         }
-        String summaryPrompt = props.runner().summaryPrompt();
-        if (summaryPrompt != null && !summaryPrompt.isBlank()) {
+        String summaryPrompt = props.runner().summaryPrompt() == null ? "" : props.runner().summaryPrompt();
+        String notes = props.runner().notesFile();
+        if (notes != null && !notes.isEmpty()) {
+            summaryPrompt = (summaryPrompt + " " + NotesRunner.readNotesHint(notes)).strip();
+        }
+        if (!summaryPrompt.isBlank()) {
             cmd.add("--append-system-prompt");
             cmd.add(summaryPrompt);
         }
@@ -317,7 +321,7 @@ public class ClaudeRunner {
         }
     }
 
-    private static void kill(Process p) {
+    static void kill(Process p) {
         p.descendants().forEach(ProcessHandle::destroyForcibly);
         p.destroyForcibly();
     }

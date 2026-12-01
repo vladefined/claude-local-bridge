@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 import dev.vladefined.taskbridge.config.BridgeProperties;
 import dev.vladefined.taskbridge.config.BridgeProperties.Folder;
 import dev.vladefined.taskbridge.runner.ClaudeRunner;
+import dev.vladefined.taskbridge.runner.NotesRunner;
 import dev.vladefined.taskbridge.runner.RunResult;
 import dev.vladefined.taskbridge.runner.StreamLog;
 
@@ -45,6 +46,7 @@ public class TaskService {
     private final BridgeProperties props;
     private final List<ApprovalChannel> channels;
     private final ClaudeRunner runner;
+    private final NotesRunner notes;
     private final Clock clock;
     private final ObjectMapper json = new ObjectMapper();
     private final SecureRandom random = new SecureRandom();
@@ -54,13 +56,14 @@ public class TaskService {
 
     public TaskService(TaskRepository repo, TaskMessageRepository messages,
                        dev.vladefined.taskbridge.access.FolderRegistry folders, BridgeProperties props,
-                       List<ApprovalChannel> channels, ClaudeRunner runner, Clock clock) {
+                       List<ApprovalChannel> channels, ClaudeRunner runner, NotesRunner notes, Clock clock) {
         this.folders = folders;
         this.repo = repo;
         this.messages = messages;
         this.props = props;
         this.channels = channels;
         this.runner = runner;
+        this.notes = notes;
         this.clock = clock;
         failInterrupted();
     }
@@ -326,9 +329,12 @@ public class TaskService {
             return;
         }
         Task task = repo.find(id).orElseThrow();
+        // a notes run from an earlier task must not work in the folder alongside this one
+        notes.stopIn(task.folder());
         RunResult r;
+        Folder folder = null;
         try {
-            Folder folder = folders.get(task.folder()).orElse(null);
+            folder = folders.get(task.folder()).orElse(null);
             if (folder == null) {
                 r = new RunResult(false, "Folder " + task.folder() + " was removed before the task ran", null, null);
             } else {
@@ -351,6 +357,10 @@ public class TaskService {
         closeMessages(id);
         for (ApprovalChannel ch : channels) {
             safely(() -> ch.onFinished(finished), ch, "onFinished");
+        }
+        // after the answer went out, in the background: record what was done in the notes file
+        if (r.ok() && folder != null) {
+            notes.afterTask(id, task.folder(), folder, r.sessionId());
         }
     }
 

@@ -53,6 +53,12 @@ bridge:
     # Asks Claude to end with a "SUMMARY: ..." line, shown first in Telegram and in the
     # result toast. Uncomment to change it; an empty value turns it off.
     # summary-prompt: ""
+    # Notes file in each folder, e.g. BRIDGE.md (empty = off). Every task is told to read it
+    # first; after a task that ended well, a background run of a copy of its session records
+    # there what was done, where and how. It may change only this file and never commits.
+    # It never delays an answer: a new task in the same folder stops it.
+    notes-file: ${BRIDGE_NOTES_FILE:}
+    notes-timeout: 10m
   # Folders the remote side may target, by name. Paths and tools are fixed here,
   # never taken from the request.
   folders:

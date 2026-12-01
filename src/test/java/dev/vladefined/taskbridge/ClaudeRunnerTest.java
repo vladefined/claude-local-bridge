@@ -80,7 +80,7 @@ class ClaudeRunnerTest {
         BridgeProperties props = new BridgeProperties(PROPS.hmacSecret(), PROPS.maxClockSkew(),
                 PROPS.approvalTtl(), 3000, 3500, null, null,
                 new BridgeProperties.Runner(command, total, dir.resolve("out").toString(), Duration.ofDays(30), "",
-                        idle, backgroundIdle, exitGrace), PROPS.folders());
+                        idle, backgroundIdle, exitGrace, "", Duration.ofMinutes(10)), PROPS.folders());
         return new ClaudeRunner(props, new ObjectMapper());
     }
 
