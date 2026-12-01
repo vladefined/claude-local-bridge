@@ -67,9 +67,9 @@ public final class StreamLog {
     }
 
     private static final java.util.regex.Pattern PLAN_LINE =
-            java.util.regex.Pattern.compile("^\\W*PLAN\\W*:[*_\\s]*(.*)$");
+            java.util.regex.Pattern.compile("(?i)^\\W*PLAN\\W*:[*_\\s]*(.*)$");
     private static final java.util.regex.Pattern STEP_LINE =
-            java.util.regex.Pattern.compile("^\\W*STEP(?:\\s+(\\d{1,3}))?\\W*:[*_\\s]*(.*)$");
+            java.util.regex.Pattern.compile("(?i)^\\W*STEP(?:\\s+(\\d{1,3}))?(?:\\s*[).][\\s:*_]*|\\W*[:\\-–—][*_\\s]*)(.*)$");
     private static final java.util.regex.Pattern NUMBERED =
             java.util.regex.Pattern.compile("^\\s*(?:[-*]\\s*)?\\d{1,3}[.)]\\s+(.+)$");
     private static final java.util.regex.Pattern BULLET =
@@ -91,7 +91,8 @@ public final class StreamLog {
         String[] title = {null};
         Integer[] number = {null};
         forEachLine(stdout, 0, true, (offset, line) -> {
-            if (!line.contains("PLAN") && !line.contains("STEP")) {
+            String upper = line.toUpperCase(java.util.Locale.ROOT);
+            if (!upper.contains("PLAN") && !upper.contains("STEP")) {
                 return;
             }
             JsonNode n = parse(line, json);
@@ -111,7 +112,11 @@ public final class StreamLog {
                         stages.clear();
                         title[0] = null;
                         number[0] = null;
-                        for (String part : pm.group(1).split(";")) {
+                        // "a; b; c", or inline "1) a 2) b 3) c" / "1. a, 2. b" without semicolons
+                        String inline = pm.group(1);
+                        String[] parts = inline.contains(";") ? inline.split(";")
+                                : inline.split("(?:^|[,\\s]+)\\d{1,3}[.)]\\s+");
+                        for (String part : parts) {
                             addStage(stages, part);
                         }
                         listing = true;

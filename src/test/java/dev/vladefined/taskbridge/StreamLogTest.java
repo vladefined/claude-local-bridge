@@ -163,6 +163,21 @@ class StreamLogTest {
     }
 
     @Test
+    void inlineNumberedPlanAndOtherStepForms(@TempDir Path dir) throws Exception {
+        Path f = write(dir, String.join("\n",
+                say("Plan: 1) read the code 2) run the tests 3) fix the bug"),
+                say("Step 3 - fix the bug"), ""));
+        var plan = StreamLog.plan(f, json);
+        assertThat(plan.stages()).containsExactly("read the code", "run the tests", "fix the bug");
+        assertThat(plan.step()).isEqualTo(3);
+        assertThat(plan.stepTitle()).isEqualTo("fix the bug");
+        Path g = write(dir, String.join("\n",
+                say("PLAN: 1. build, 2. test, 3. ship"), say("STEP 2) test"), ""));
+        assertThat(StreamLog.plan(g, json).stages()).containsExactly("build", "test", "ship");
+        assertThat(StreamLog.plan(g, json).step()).isEqualTo(2);
+    }
+
+    @Test
     void noPlanMeansEmpty(@TempDir Path dir) throws Exception {
         assertThat(StreamLog.plan(write(dir, STREAM), json)).isEqualTo(StreamLog.Plan.NONE);
         assertThat(StreamLog.plan(dir.resolve("none"), json)).isEqualTo(StreamLog.Plan.NONE);
