@@ -52,6 +52,15 @@ Folders, tools and timeouts are in `src/main/resources/application.yml`.
 A task is stopped when it prints nothing for 5 minutes (2 hours while Claude Code has a
 command running in the background), when it runs longer than 2 hours in total, or 30
 seconds after it has answered if the process still has not exited (the answer is kept).
+If the agent answers while a command it started in the background is still running (a
+forgotten monitor, a dev server), the bridge sends it one fixed message: stop what you no
+longer need, keep what you are waiting for, and warn the user if something may need longer
+than the limits. Claude Code waits for its background commands before exiting, so without
+this a leftover would keep the task "running". The agent's reply to that message goes to
+the log, not into the result. Whenever a limit stops a task after the agent has answered,
+the answer is kept with a note and the task is marked as not ok. Anything that must keep
+running after the task (a server) has to be started outside it, e.g. with `Start-Process`:
+when a task ends, the commands it started end with it.
 If `claude` is not found, set `bridge.runner.command` to the full path of `claude.exe`.
 Messages, toasts and the local page are in English; set `$env:BRIDGE_LANGUAGE = "ru"`
 (or `bridge.ui.language`) for Russian. Texts live in `src/main/resources/ui/<language>.properties`.
@@ -166,7 +175,7 @@ Telegram and in a Windows toast, real `claude -p` runs, live progress, messages 
 running task, folder access requests, and a 7-minute background command that the idle
 limit correctly let finish.
 
-76 unit and integration tests, including runs against a fake `claude` binary through the
+81 unit and integration tests, including runs against a fake `claude` binary through the
 HTTP API, the local approval page and the client.
 
 Planned: a remote MCP endpoint so any Claude chat can submit tasks.
