@@ -44,6 +44,9 @@ public class TaskController {
     static final String NONCE = "X-Bridge-Nonce";
     static final String SIG = "X-Bridge-Signature";
 
+    /** Longest long poll; Cloudflare drops a request that gets no answer in 100 s. */
+    static final int MAX_WAIT_SECONDS = 50;
+
     private final TaskService tasks;
     private final HmacVerifier hmac;
     private final ObjectMapper json;
@@ -122,11 +125,22 @@ public class TaskController {
     @GetMapping("/tasks/{id}/progress")
     public ResponseEntity<Map<String, Object>> progress(
             @PathVariable String id,
+            @org.springframework.web.bind.annotation.RequestParam(value = "wait", required = false) Integer wait,
+            @org.springframework.web.bind.annotation.RequestParam(value = "since", required = false) String since,
+            jakarta.servlet.http.HttpServletRequest request,
             @RequestHeader(value = TS, required = false) String ts,
             @RequestHeader(value = NONCE, required = false) String nonce,
-            @RequestHeader(value = SIG, required = false) String sig) {
-        hmac.verify("GET", "/tasks/" + id + "/progress", ts, nonce, sig, new byte[0]);
-        return tasks.progress(id).map(p -> {
+            @RequestHeader(value = SIG, required = false) String sig) throws InterruptedException {
+        // the query (wait, since) is signed too: path + "?" + query, exactly as sent
+        String query = request.getQueryString();
+        hmac.verify("GET", "/tasks/" + id + "/progress" + (query == null ? "" : "?" + query), ts, nonce, sig,
+                new byte[0]);
+        // long poll: with ?wait=N&since=<version> the answer comes as soon as something changed,
+        // or after N seconds (at most MAX_WAIT_SECONDS, below the tunnel's request timeout)
+        int seconds = wait == null ? 0 : Math.max(0, Math.min(wait, MAX_WAIT_SECONDS));
+        var progress = seconds == 0 ? tasks.progress(id)
+                : tasks.awaitProgress(id, since, java.time.Duration.ofSeconds(seconds));
+        return progress.map(p -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", p.task().id());
             m.put("status", p.task().status());
@@ -140,6 +154,7 @@ public class TaskController {
             m.put("step", p.plan().stepTitle());
             m.put("stepIndex", p.plan().step());
             m.put("messages", p.messages().stream().map(TaskController::messageView).toList());
+            m.put("version", TaskService.version(p));
             return ResponseEntity.ok(m);
         }).orElse(ResponseEntity.notFound().build());
     }

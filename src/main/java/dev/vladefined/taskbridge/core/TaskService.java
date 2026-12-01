@@ -124,6 +124,47 @@ public class TaskService {
         });
     }
 
+    /**
+     * Long poll: the progress as soon as it differs from the one the caller saw ({@code since},
+     * a {@link #version} it got earlier), or after {@code wait} at the latest. The stream is
+     * re-read only when the task's status, its stream's size or its messages changed, so
+     * keep-alive lines cost a file stat and wake nobody.
+     */
+    public Optional<Progress> awaitProgress(String id, String since, java.time.Duration wait)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + wait.toNanos();
+        String seenKey = null;
+        while (true) {
+            Optional<Task> t = repo.find(id);
+            if (t.isEmpty()) {
+                return Optional.empty();
+            }
+            Path stream = stream(t.get());
+            long size = stream == null ? -1 : stream.toFile().length();
+            String key = t.get().status() + "|" + size + "|" + messages.findByTask(id).stream()
+                    .map(m -> m.id() + ":" + m.status()).toList();
+            if (!key.equals(seenKey)) {
+                seenKey = key;
+                Optional<Progress> p = progress(id);
+                if (p.isEmpty() || since == null || !version(p.get()).equals(since)) {
+                    return p;
+                }
+            }
+            if (System.nanoTime() >= deadline) {
+                return progress(id);
+            }
+            Thread.sleep(500);
+        }
+    }
+
+    /** Changes when anything the caller is shown changes: status, steps, plan step, messages. */
+    public static String version(Progress p) {
+        String s = p.task().status() + "\n" + String.join("\n", p.steps()) + "\n" + p.plan().stepTitle()
+                + "|" + p.plan().step() + "\n"
+                + p.messages().stream().map(m -> m.id() + ":" + m.status()).toList();
+        return Integer.toHexString(s.hashCode()) + Integer.toHexString(s.length());
+    }
+
     private Path stream(Task t) {
         return switch (t.status()) {
             case RUNNING -> runner.runningStdout(t);

@@ -265,6 +265,63 @@ class BridgeFlowTest {
                 .header("X-Bridge-Signature", sig)).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void progressLongPollAnswersWhenSomethingChanges() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        Path stream = tmp.resolve("poll.stdout.json");
+        java.nio.file.Files.writeString(stream, StreamLogTest.STREAM.substring(0,
+                StreamLogTest.STREAM.indexOf("{\"type\":\"result\"")), StandardCharsets.UTF_8);
+        when(runner.runningStdout(any())).thenReturn(stream);
+        when(runner.run(any(), any())).thenAnswer(inv -> {
+            release.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            return new RunResult(true, "ok", "s-1", null);
+        });
+        try {
+            String id = submit("long job");
+            tasks.decide(id, true, "telegram");
+            long until = System.currentTimeMillis() + 5000;
+            while (tasks.find(id).orElseThrow().status() != TaskStatus.RUNNING) {
+                assertThat(System.currentTimeMillis()).isLessThan(until);
+                Thread.sleep(20);
+            }
+            String base = "/tasks/" + id + "/progress";
+            String v = json.readTree(mvc.perform(signed(get(base), "GET", base, new byte[0]))
+                    .andReturn().getResponse().getContentAsString()).path("version").asText();
+            assertThat(v).isNotBlank();
+
+            // nothing new: the poll returns after its wait, with the same version
+            String q = "?wait=1&since=" + v;
+            long t0 = System.nanoTime();
+            mvc.perform(signed(get(base + q), "GET", base + q, new byte[0]))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(v));
+            assertThat((System.nanoTime() - t0) / 1_000_000).isGreaterThanOrEqualTo(900);
+
+            // a keep-alive line grows the stream but changes nothing shown: still no answer
+            String q2 = "?wait=20&since=" + v;
+            var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+            var poll = pool.submit(() -> mvc.perform(signed(get(base + q2), "GET", base + q2, new byte[0]))
+                    .andReturn().getResponse().getContentAsString());
+            Thread.sleep(700);
+            java.nio.file.Files.writeString(stream, "{\"type\":\"keep_alive\"}\n", StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.APPEND);
+            Thread.sleep(1200);
+            assertThat(poll.isDone()).isFalse();
+            // a new step: the poll answers at once
+            java.nio.file.Files.writeString(stream, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":"
+                    + "\"tool_use\",\"id\":\"t9\",\"name\":\"Bash\",\"input\":{\"command\":\"mvn test\"}}]}}\n",
+                    StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.APPEND);
+            String after = poll.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            pool.shutdown();
+            assertThat(json.readTree(after).path("version").asText()).isNotEqualTo(v);
+            assertThat(after).contains("mvn test");
+
+            // the query is signed: a signature for the bare path does not cover ?wait=...
+            mvc.perform(signed(get(base + q), "GET", base, new byte[0])).andExpect(status().isUnauthorized());
+        } finally {
+            release.countDown();
+        }
+    }
+
     MockHttpServletRequestBuilder message(String id, String body) {
         byte[] b = body.getBytes(StandardCharsets.UTF_8);
         return signed(post("/tasks/" + id + "/messages"), "POST", "/tasks/" + id + "/messages", b);

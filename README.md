@@ -115,6 +115,12 @@ when it starts one. Progress returns them as `plan` (the stage names, numbers re
 `step` (the current stage's name) and `stepIndex` (its position in the plan, from 1), so a
 client can show the plan without parsing text. All three are empty when there is no plan.
 
+Progress can be long-polled instead of polled: `GET /tasks/{id}/progress?wait=50&since=<version>`
+answers as soon as anything shown changes (status, steps, plan step, added messages), or
+after `wait` seconds (at most 50, below Cloudflare's 100 s request limit). `version` comes
+with every progress answer; keep-alive lines in the agent's output do not change it. The
+query is part of the signed path.
+
 ### Adding to a running task
 
 Input is `--input-format stream-json` as well: the task is the first user message and
@@ -188,7 +194,7 @@ Telegram and in a Windows toast, real `claude -p` runs, live progress, messages 
 running task, folder access requests, and a 7-minute background command that the idle
 limit correctly let finish.
 
-92 unit and integration tests, including runs against a fake `claude` binary through the
+93 unit and integration tests, including runs against a fake `claude` binary through the
 HTTP API, the local approval page and the client.
 
 Planned: a remote MCP endpoint so any Claude chat can submit tasks.
