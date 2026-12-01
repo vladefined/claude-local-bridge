@@ -82,7 +82,8 @@ public class NotesRunner {
         return f != null && !f.isEmpty();
     }
 
-    public List<String> buildCommand(String sessionId) {
+    /** @param effort the level the task ran with (null: none), so the session's cache is reused */
+    public List<String> buildCommand(String sessionId, String effort) {
         String file = props.runner().notesFile();
         List<String> cmd = new ArrayList<>(props.runner().command());
         cmd.add("-p");
@@ -97,13 +98,17 @@ public class NotesRunner {
             cmd.add("--append-system-prompt");
             cmd.add(appended);
         }
+        if (effort != null && BridgeProperties.Runner.EFFORTS.contains(effort)) {
+            cmd.add("--effort");
+            cmd.add(effort);
+        }
         cmd.add("--allowedTools");
         cmd.add(String.join(",", "Read", "Grep", "Glob", "Edit(./" + file + ")", "Write(./" + file + ")"));
         return cmd;
     }
 
     /** Starts the notes run for a task that ended well, in the background; returns at once. */
-    public void afterTask(String taskId, String folderName, Folder folder, String sessionId) {
+    public void afterTask(String taskId, String folderName, Folder folder, String sessionId, String effort) {
         // the id goes on the command line, which cmd.exe re-parses: only a plain id
         if (!enabled() || sessionId == null || folder == null || !SESSION_ID.matcher(sessionId).matches()) {
             return;
@@ -113,7 +118,7 @@ public class NotesRunner {
             generation = started.getOrDefault(folderName, 0L);
             unwritten.put(folderName, sessionId);
         }
-        executor.submit(() -> run(taskId, folderName, folder, sessionId, generation));
+        executor.submit(() -> run(taskId, folderName, folder, sessionId, effort, generation));
     }
 
     /**
@@ -136,7 +141,7 @@ public class NotesRunner {
         return Optional.ofNullable(session);
     }
 
-    void run(String taskId, String folderName, Folder folder, String sessionId, long generation) {
+    void run(String taskId, String folderName, Folder folder, String sessionId, String effort, long generation) {
         Path dir = Path.of(folder.path());
         Path outDir = Path.of(props.runner().outputDir()).toAbsolutePath().resolve(folderName).resolve("_notes");
         Process p;
@@ -147,7 +152,7 @@ public class NotesRunner {
             }
             try {
                 Files.createDirectories(outDir);
-                p = new ProcessBuilder(buildCommand(sessionId)).directory(dir.toFile())
+                p = new ProcessBuilder(buildCommand(sessionId, effort)).directory(dir.toFile())
                         .redirectErrorStream(true)
                         .redirectOutput(outDir.resolve(taskId + ".txt").toFile())
                         .start();

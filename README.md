@@ -136,13 +136,21 @@ so the notes written after it cover both tasks; only an explicitly named session
 kept as asked. With notes on, `continue` means the bridge's last session in the folder rather
 than Claude Code's newest one, which could be a notes run's copy. A notes run is stopped after
 `bridge.runner.notes-timeout` (10 min). It gets the same appended system prompt as the task, so the
-conversation is read from the prompt cache; its cost and cache use are logged. Its output goes to
+conversation is read from the prompt cache; for the same reason it runs at the task's effort
+level (a different one would not reuse the cache). Its cost and cache use are logged. Its output goes to
 `outputs/<folder>/_notes/<task id>.txt`. The file is meant to stay local; add it to
 `.git/info/exclude` to keep it out of `git status`.
 
 A task in `continue` or `resume` mode shows the size of the session it continues in the
 approval request (Telegram, and as the toast's first line from 50k tokens): every turn re-reads
 that session, and after five idle minutes without cache.
+
+### Effort
+
+`BRIDGE_EFFORT` (or `bridge.runner.effort`: `low`, `medium`, `high`, `xhigh`, `max`) is passed as
+`--effort` to every task; empty (default) passes nothing, so Claude Code uses its own setting.
+A task may ask for its own level (`"effort": "low"`); it is shown in the approval request and
+approved with the task.
 
 ### Adding to a running task
 

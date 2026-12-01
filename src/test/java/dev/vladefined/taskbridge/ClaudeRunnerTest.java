@@ -32,7 +32,7 @@ class ClaudeRunnerTest {
 
     static Task task(RunMode mode, String session, String text) {
         return new Task("abc", "x", mode, session, text, "s", "0".repeat(64), TaskStatus.APPROVED, null,
-                Instant.now(), null, null, null, null, null, null, false, null, null, null, null);
+                Instant.now(), null, null, null, null, null, null, false, null, null, null, null, null);
     }
 
     @Test
@@ -50,6 +50,29 @@ class ClaudeRunnerTest {
     void summaryPromptCannotCarryCmdMetacharacters() {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> new BridgeProperties.Runner(
                 List.of("claude"), Duration.ofMinutes(1), "o", Duration.ZERO, "say \"hi\" & del"))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void effortComesFromTheTaskElseFromTheBridge() {
+        assertThat(r.buildCommand(task(RunMode.NEW, null, "x"), FOLDER)).doesNotContain("--effort");
+        BridgeProperties high = new BridgeProperties(PROPS.hmacSecret(), PROPS.maxClockSkew(), PROPS.approvalTtl(),
+                3000, 3500, null, null, new BridgeProperties.Runner(List.of("claude"), Duration.ofMinutes(20),
+                        "outputs", Duration.ofDays(30), "", Duration.ofMinutes(5), Duration.ofHours(2),
+                        Duration.ofSeconds(30), "", Duration.ofMinutes(10), "high"), PROPS.folders());
+        ClaudeRunner withDefault = new ClaudeRunner(high, new ObjectMapper());
+        assertThat(withDefault.buildCommand(task(RunMode.NEW, null, "x"), FOLDER)).containsSequence("--effort", "high");
+        Task t = task(RunMode.NEW, null, "x");
+        Task low = new Task(t.id(), t.folder(), t.mode(), null, t.text(), t.sender(), t.sha256(), t.status(), null,
+                t.createdAt(), null, null, null, null, null, null, false, null, null, null, null, "low");
+        assertThat(withDefault.buildCommand(low, FOLDER)).containsSequence("--effort", "low");
+    }
+
+    @Test
+    void unknownBridgeEffortIsRefused() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new BridgeProperties.Runner(List.of("claude"),
+                Duration.ofMinutes(1), "o", Duration.ZERO, "", Duration.ofMinutes(5), Duration.ofHours(2),
+                Duration.ofSeconds(30), "", Duration.ofMinutes(10), "ultra"))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -80,7 +103,7 @@ class ClaudeRunnerTest {
         BridgeProperties props = new BridgeProperties(PROPS.hmacSecret(), PROPS.maxClockSkew(),
                 PROPS.approvalTtl(), 3000, 3500, null, null,
                 new BridgeProperties.Runner(command, total, dir.resolve("out").toString(), Duration.ofDays(30), "",
-                        idle, backgroundIdle, exitGrace, "", Duration.ofMinutes(10)), PROPS.folders());
+                        idle, backgroundIdle, exitGrace, "", Duration.ofMinutes(10), ""), PROPS.folders());
         return new ClaudeRunner(props, new ObjectMapper());
     }
 

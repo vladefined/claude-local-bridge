@@ -53,6 +53,8 @@ def main():
     s.add_argument("--session")
     s.add_argument("--sender", default="cloud Claude")
     s.add_argument("--text-file", help="file with the task; stdin if omitted")
+    s.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"],
+                   help="effort for this task only; default: the bridge's setting")
     s.add_argument("--extra-tools", nargs="+", default=[], metavar="TOOL",
                    help='tools for this task only, approved with it, e.g. "Bash(npm test:*)"')
     sub.add_parser("folders", help="list the folders tasks may use and their tools")
@@ -91,6 +93,8 @@ def main():
             payload["sessionId"] = a.session
         if a.extra_tools:
             payload["extraTools"] = a.extra_tools
+        if a.effort:
+            payload["effort"] = a.effort
         r = call("POST", "/tasks", json.dumps(payload, ensure_ascii=False).encode("utf-8"))
         print(json.dumps(r, ensure_ascii=False))
     elif a.cmd == "folders":

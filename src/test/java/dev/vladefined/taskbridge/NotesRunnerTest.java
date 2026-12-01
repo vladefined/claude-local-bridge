@@ -26,7 +26,7 @@ class NotesRunnerTest {
         return new BridgeProperties(p.hmacSecret(), p.maxClockSkew(), p.approvalTtl(), 3000, 3500, null, null,
                 new BridgeProperties.Runner(command, Duration.ofMinutes(20), out.toString(), Duration.ofDays(30),
                         "", Duration.ofMinutes(5), Duration.ofHours(2), Duration.ofSeconds(30), notesFile,
-                        notesTimeout), p.folders());
+                        notesTimeout, ""), p.folders());
     }
 
     static void waitFor(java.util.function.BooleanSupplier cond, Duration limit) throws InterruptedException {
@@ -37,9 +37,16 @@ class NotesRunnerTest {
     }
 
     @Test
+    void notesRunUsesTheEffortItsTaskRanWith(@TempDir Path dir) {
+        NotesRunner n = new NotesRunner(props(List.of("claude"), dir, "BRIDGE.md", Duration.ofMinutes(10)));
+        assertThat(n.buildCommand("s-1", "xhigh")).containsSequence("--effort", "xhigh");
+        assertThat(n.buildCommand("s-1", "--bad")).doesNotContain("--effort");
+    }
+
+    @Test
     void notesRunResumesACopyAndMayEditOnlyTheNotesFile(@TempDir Path dir) {
         NotesRunner n = new NotesRunner(props(List.of("claude"), dir, "BRIDGE.md", Duration.ofMinutes(10)));
-        assertThat(n.buildCommand("1b2c-3d")).containsExactly("claude", "-p", "--resume", "1b2c-3d",
+        assertThat(n.buildCommand("1b2c-3d", null)).containsExactly("claude", "-p", "--resume", "1b2c-3d",
                 "--fork-session", "--output-format", "json",
                 "--append-system-prompt", NotesRunner.readNotesHint("BRIDGE.md"), "--allowedTools", "Read,Grep,Glob,Edit(./BRIDGE.md),Write(./BRIDGE.md)");
     }
@@ -68,9 +75,10 @@ class NotesRunnerTest {
         Path work = Files.createDirectories(dir.resolve("work"));
         NotesRunner n = new NotesRunner(props(FakeNotes.command(0), dir.resolve("out"), "BRIDGE.md",
                 Duration.ofMinutes(1)));
-        n.afterTask("t1", "x", new Folder(work.toString(), List.of(), null), "sess-1");
+        n.afterTask("t1", "x", new Folder(work.toString(), List.of(), null), "sess-1", null);
         Path notes = work.resolve("BRIDGE.md");
-        waitFor(() -> Files.exists(notes), Duration.ofSeconds(20));
+        // the file is created before it is written: wait for the content, not for the file
+        waitFor(() -> notes.toFile().length() > 0, Duration.ofSeconds(20));
         waitFor(() -> Files.exists(dir.resolve("out/x/_notes/t1.txt")), Duration.ofSeconds(5));
         assertThat(Files.readString(notes)).contains("update BRIDGE.md", "do not commit");
     }
@@ -80,11 +88,11 @@ class NotesRunnerTest {
         Path work = Files.createDirectories(dir.resolve("work"));
         Folder f = new Folder(work.toString(), List.of(), null);
         new NotesRunner(props(FakeNotes.command(0), dir.resolve("out"), "", Duration.ofMinutes(1)))
-                .afterTask("t1", "x", f, "sess-1");
+                .afterTask("t1", "x", f, "sess-1", null);
         NotesRunner on = new NotesRunner(props(FakeNotes.command(0), dir.resolve("out"), "BRIDGE.md",
                 Duration.ofMinutes(1)));
-        on.afterTask("t2", "x", f, null);
-        on.afterTask("t3", "x", f, "bad id & del");
+        on.afterTask("t2", "x", f, null, null);
+        on.afterTask("t3", "x", f, "bad id & del", null);
         Thread.sleep(1500);
         assertThat(work.resolve("BRIDGE.md")).doesNotExist();
     }
@@ -94,7 +102,7 @@ class NotesRunnerTest {
         Path work = Files.createDirectories(dir.resolve("work"));
         NotesRunner n = new NotesRunner(props(FakeNotes.command(60_000), dir.resolve("out"), "BRIDGE.md",
                 Duration.ofMinutes(5)));
-        n.afterTask("t1", "x", new Folder(work.toString(), List.of(), null), "sess-1");
+        n.afterTask("t1", "x", new Folder(work.toString(), List.of(), null), "sess-1", null);
         waitFor(() -> Files.exists(work.resolve("BRIDGE.md")), Duration.ofSeconds(20));
         long before = ProcessHandle.current().children().count();
         long t0 = System.nanoTime();
@@ -110,7 +118,7 @@ class NotesRunnerTest {
         Folder f = new Folder(work.toString(), List.of(), null);
         NotesRunner slow = new NotesRunner(props(FakeNotes.command(60_000), dir.resolve("out"), "BRIDGE.md",
                 Duration.ofMinutes(5)));
-        slow.afterTask("t1", "x", f, "sess-1");
+        slow.afterTask("t1", "x", f, "sess-1", null);
         waitFor(() -> Files.exists(work.resolve("BRIDGE.md")), Duration.ofSeconds(20));
         assertThat(slow.stopIn("x")).contains("sess-1");
         assertThat(slow.stopIn("x")).isEmpty();          // handed over once
@@ -118,7 +126,7 @@ class NotesRunnerTest {
         NotesRunner quick = new NotesRunner(props(FakeNotes.command(0), dir.resolve("out"), "BRIDGE.md",
                 Duration.ofMinutes(5)));
         Files.delete(work.resolve("BRIDGE.md"));
-        quick.afterTask("t2", "y", f, "sess-2");
+        quick.afterTask("t2", "y", f, "sess-2", null);
         waitFor(() -> Files.exists(work.resolve("BRIDGE.md")), Duration.ofSeconds(20));
         Thread.sleep(1000);                              // let it exit
         assertThat(quick.stopIn("y")).isEmpty();         // written: nothing to carry
@@ -156,7 +164,7 @@ class NotesRunnerTest {
         Path work = Files.createDirectories(dir.resolve("work"));
         NotesRunner n = new NotesRunner(props(FakeNotes.command(60_000), dir.resolve("out"), "BRIDGE.md",
                 Duration.ofSeconds(2)));
-        n.afterTask("t1", "x", new Folder(work.toString(), List.of(), null), "sess-1");
+        n.afterTask("t1", "x", new Folder(work.toString(), List.of(), null), "sess-1", null);
         waitFor(() -> Files.exists(work.resolve("BRIDGE.md")), Duration.ofSeconds(20));
         long before = ProcessHandle.current().children().count();
         waitFor(() -> ProcessHandle.current().children().count() < before, Duration.ofSeconds(10));

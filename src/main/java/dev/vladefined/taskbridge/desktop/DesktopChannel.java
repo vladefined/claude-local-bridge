@@ -221,7 +221,8 @@ public class DesktopChannel implements ApprovalChannel, SmartLifecycle {
     String render(Task t) {
         String body = "<p class=meta>" + h(ui.t("task.folder")) + ": <b>" + h(t.folder()) + "</b> · "
                 + h(ui.t("page.from")) + ": " + h(t.sender())
-                + " · SHA-256 " + h(t.shortHash()) + "</p>"
+                + " · SHA-256 " + h(t.shortHash())
+                + (t.effort() == null ? "" : " · " + h(ui.t("task.effort", t.effort())))+ "</p>"
                 + (t.extraToolList().isEmpty() ? "" : "<p class=meta><b>"
                         + h(ui.t("task.extra-tools", dev.vladefined.taskbridge.access.AccessPolicy.describe(t.extraToolList())))
                         + "</b></p>")

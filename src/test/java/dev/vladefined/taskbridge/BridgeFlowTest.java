@@ -157,7 +157,7 @@ class BridgeFlowTest {
         assertThat(ran.getValue().resumeSessionId()).isEqualTo("sess-old");
         // the task failed without a session of its own: the carried session's notes still get written
         verify(notes, timeout(5000)).afterTask(org.mockito.ArgumentMatchers.eq(id),
-                org.mockito.ArgumentMatchers.eq("demo"), any(), org.mockito.ArgumentMatchers.eq("sess-old"));
+                org.mockito.ArgumentMatchers.eq("demo"), any(), org.mockito.ArgumentMatchers.eq("sess-old"), any());
         org.mockito.Mockito.reset(notes, runner);
     }
 
@@ -179,7 +179,7 @@ class BridgeFlowTest {
         assertThat(ran.getValue().mode()).isEqualTo(dev.vladefined.taskbridge.core.RunMode.RESUME);
         assertThat(ran.getValue().resumeSessionId()).isEqualTo("sess-a");
         verify(notes, timeout(5000)).afterTask(org.mockito.ArgumentMatchers.eq(second),
-                org.mockito.ArgumentMatchers.eq("demo"), any(), org.mockito.ArgumentMatchers.eq("sess-b"));
+                org.mockito.ArgumentMatchers.eq("demo"), any(), org.mockito.ArgumentMatchers.eq("sess-b"), any());
         org.mockito.Mockito.reset(notes, runner);
     }
 

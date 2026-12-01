@@ -17,6 +17,15 @@ class TaskValidatorTest {
     }
 
     @Test
+    void effortMustBeAKnownLevel() {
+        assertThatCode(() -> TaskValidator.validate(new NewTask("pibench", "x", RunMode.NEW, null, "c", null, "low"), 3000))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> TaskValidator.validate(
+                new NewTask("pibench", "x", RunMode.NEW, null, "c", null, "--dangerously-skip-permissions"), 3000))
+                .hasMessageContaining("effort");
+    }
+
+    @Test
     void plainMultilineTextIsFine() {
         assertThatCode(() -> TaskValidator.validate(t("Run tests\n\tthen report", RunMode.CONTINUE, null), 3000))
                 .doesNotThrowAnyException();

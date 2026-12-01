@@ -59,6 +59,7 @@ bridge:
     # It never delays an answer: a new task in the same folder stops it.
     notes-file: ${BRIDGE_NOTES_FILE:}
     notes-timeout: 10m
+    effort: ${BRIDGE_EFFORT:}
   # Folders the remote side may target, by name. Paths and tools are fixed here,
   # never taken from the request.
   folders:

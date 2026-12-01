@@ -29,7 +29,9 @@ public record Task(
          * Size in tokens of the session this task continues, as measured from the bridge's own log
          * of its last turn when the task arrived; null for a new session or when unknown.
          */
-        Long contextTokens) {
+        Long contextTokens,
+        /** Effort level this task asked for, approved with it; null = the bridge's default. */
+        String effort) {
 
     /** From this size on, the approval request warns about the continued session's cost. */
     public static final long LARGE_CONTEXT = 50_000;
