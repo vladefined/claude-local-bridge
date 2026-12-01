@@ -38,6 +38,9 @@ public final class FakeClaude {
         long stepMillis = Long.parseLong(args[1]);
         long backgroundMillis = args.length > 3 && args[2].matches("\\d+") ? Long.parseLong(args[2]) : 0;
         long lingerMillis = args.length > 3 && args[3].matches("\\d+") ? Long.parseLong(args[3]) : 0;
+        // "leftover": after answering, report a background command that never ends and only
+        // send keep_alive lines from then on, like a process left behind by the agent
+        boolean leftover = args.length > 4 && "leftover".equals(args[4]);
         LinkedBlockingQueue<Object> in = new LinkedBlockingQueue<>();
         Thread reader = new Thread(() -> {
             try (BufferedReader r = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
@@ -98,6 +101,15 @@ public final class FakeClaude {
         text(answer);
         emit(obj("result").put("subtype", "success").put("is_error", false).put("result", answer)
                 .put("session_id", "fake-1"));
+        if (leftover) {
+            ObjectNode stuck = obj("system").put("subtype", "background_tasks_changed");
+            stuck.putArray("tasks").addObject().put("task_id", "bg9").put("description", "server");
+            emit(stuck);
+            while (true) {
+                Thread.sleep(200);
+                emit(obj("keep_alive"));
+            }
+        }
         // later messages: one more turn each, until stdin is closed
         for (Object m; (m = in.poll(30, TimeUnit.SECONDS)) != null && m != EOF; ) {
             String late = "late: " + m;
@@ -129,9 +141,13 @@ public final class FakeClaude {
     }
 
     static List<String> command(int steps, long stepMillis, long backgroundMillis, long lingerMillis) {
+        return command(steps, stepMillis, backgroundMillis, lingerMillis, "normal");
+    }
+
+    static List<String> command(int steps, long stepMillis, long backgroundMillis, long lingerMillis, String mode) {
         String java = ProcessHandle.current().info().command().orElse("java");
         return List.of(java, "-cp", System.getProperty("java.class.path"), FakeClaude.class.getName(),
                 String.valueOf(steps), String.valueOf(stepMillis),
-                String.valueOf(backgroundMillis), String.valueOf(lingerMillis));
+                String.valueOf(backgroundMillis), String.valueOf(lingerMillis), mode);
     }
 }

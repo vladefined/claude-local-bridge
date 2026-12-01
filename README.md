@@ -52,6 +52,9 @@ Folders, tools and timeouts are in `src/main/resources/application.yml`.
 A task is stopped when it prints nothing for 5 minutes (2 hours while Claude Code has a
 command running in the background), when it runs longer than 2 hours in total, or 30
 seconds after it has answered if the process still has not exited (the answer is kept).
+If the agent answered but a background command is still running, the task waits for it
+up to 30 minutes of silence, then stops the process and keeps the answer. Whenever a
+limit stops a task after the agent has answered, the answer is kept with a note.
 If `claude` is not found, set `bridge.runner.command` to the full path of `claude.exe`.
 Messages, toasts and the local page are in English; set `$env:BRIDGE_LANGUAGE = "ru"`
 (or `bridge.ui.language`) for Russian. Texts live in `src/main/resources/ui/<language>.properties`.

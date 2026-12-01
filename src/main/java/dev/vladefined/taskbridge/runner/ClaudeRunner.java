@@ -153,6 +153,10 @@ public class ClaudeRunner {
         RunResult parsed = wait.failure() != null
                 ? new RunResult(false, wait.failure() + tail(stderr), null, null)
                 : parse(wait.stoppedAfterAnswer() ? 0 : exitValue(p), stdout, stderr);
+        if (wait.note() != null) {
+            parsed = new RunResult(parsed.ok(), parsed.text() + "\n\n[bridge] " + wait.note(),
+                    parsed.sessionId(), parsed.outputFile());
+        }
         try {
             Files.writeString(full, parsed.text(), StandardCharsets.UTF_8);
             writeTranscript(task, stdout, transcript, session.delivered());
@@ -206,7 +210,12 @@ public class ClaudeRunner {
      * <li>exit: the agent answered, stdin is closed and nothing runs in the background,
      *     yet the process is still there after {@code runner.exit-grace}. The answer is
      *     already written, so this one is not a failure.</li>
+     * <li>answered, but a background command still runs: no new line for
+     *     {@code runner.answered-background-timeout}. The agent may be waiting for it or
+     *     may have left it behind; either way the process is stopped and the answer kept.</li>
      * </ul>
+     * {@code keep_alive} lines do not count as output. Whenever a limit stops the process after
+     * the agent answered, the answer is kept and a note says why the process was stopped.
      */
     Wait await(Process p, LiveSession session, Duration timeout) {
         BridgeProperties.Runner rc = props.runner();
@@ -216,23 +225,29 @@ public class ClaudeRunner {
         try {
             while (p.isAlive()) {
                 long now = System.nanoTime();
-                if (now > deadline) {
-                    kill(p);
-                    return Wait.failed("Timed out after " + minutes(timeout) + " (total limit)");
-                }
                 long answeredAt = watcher.lastResultOffset(json);
                 if (answeredAt >= 0) {
                     session.closeIfAnsweredAfterLastMessage(answeredAt);
                 }
+                // stdin is closed only after an answer, so from here on there is one to keep
+                boolean answered = session.isClosed() && answeredAt >= 0;
                 boolean background = watcher.backgroundTasks() > 0;
-                Duration idle = background ? rc.backgroundIdleTimeout() : rc.idleTimeout();
+                if (now > deadline) {
+                    kill(p);
+                    String why = "Timed out after " + minutes(timeout) + " (total limit)";
+                    return answered ? Wait.stoppedAfterAnswer(why) : Wait.failed(why);
+                }
+                Duration idle = answered && background ? rc.answeredBackgroundTimeout()
+                        : background ? rc.backgroundIdleTimeout() : rc.idleTimeout();
                 if (now - watcher.lastGrowthNanos() > idle.toNanos()) {
                     kill(p);
-                    return Wait.failed("No output for " + minutes(idle)
-                            + (background ? " while background commands were running" : "")
-                            + ": the agent looks stuck (idle limit)");
+                    String why = "No output for " + minutes(idle)
+                            + (background ? " while background commands were running" : "");
+                    return answered
+                            ? Wait.stoppedAfterAnswer(why + " after the agent had answered; the process was stopped")
+                            : Wait.failed(why + ": the agent looks stuck (idle limit)");
                 }
-                if (session.isClosed() && !background && watcher.answeredAfterBackground()
+                if (answered && !background && watcher.answeredAfterBackground()
                         && now - watcher.lastResultNanos() > rc.exitGrace().toNanos()) {
                     log.warn("process did not exit {} after its answer; stopping it", rc.exitGrace());
                     kill(p);
@@ -249,12 +264,17 @@ public class ClaudeRunner {
     }
 
     /** How waiting ended: a failure text, or null; and whether the process was stopped after answering. */
-    record Wait(String failure, boolean stoppedAfterAnswer) {
-        static final Wait EXITED = new Wait(null, false);
-        static final Wait STOPPED_AFTER_ANSWER = new Wait(null, true);
+    record Wait(String failure, boolean stoppedAfterAnswer, String note) {
+        static final Wait EXITED = new Wait(null, false, null);
+        static final Wait STOPPED_AFTER_ANSWER = new Wait(null, true, null);
 
         static Wait failed(String text) {
-            return new Wait(text, false);
+            return new Wait(text, false, null);
+        }
+
+        /** Stopped by a limit after the agent had answered: the answer is kept, with a note. */
+        static Wait stoppedAfterAnswer(String note) {
+            return new Wait(null, true, note);
         }
     }
 
@@ -396,7 +416,7 @@ public class ClaudeRunner {
             return backgroundTasks;
         }
 
-        /** When the stream last got new bytes (System.nanoTime), or when watching started. */
+        /** When the stream last got a line other than keep_alive (System.nanoTime), or when watching started. */
         public long lastGrowthNanos() {
             return lastGrowthNanos;
         }
@@ -411,13 +431,20 @@ public class ClaudeRunner {
             return lastResult > lastBackgroundChange;
         }
 
+        private static boolean isKeepAlive(String line, ObjectMapper json) {
+            try {
+                return "keep_alive".equals(json.readTree(line).path("type").asText());
+            } catch (IOException e) {
+                return false;
+            }
+        }
+
         private void readMore(ObjectMapper json) {
             try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r")) {
                 long len = f.length();
                 if (len <= pos) {
                     return;
                 }
-                lastGrowthNanos = System.nanoTime();
                 f.seek(pos);
                 byte[] buf = new byte[(int) Math.min(len - pos, 1 << 20)];
                 f.readFully(buf);
@@ -439,6 +466,10 @@ public class ClaudeRunner {
         }
 
         private void line(String line, ObjectMapper json) {
+            // keep_alive lines arrive while the process merely exists; they are not progress
+            if (!(line.contains("keep_alive") && isKeepAlive(line, json))) {
+                lastGrowthNanos = System.nanoTime();
+            }
             boolean result = line.contains("\"result\"");
             boolean background = line.contains("background_tasks_changed");
             if (!result && !background) {
