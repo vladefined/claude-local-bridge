@@ -172,6 +172,30 @@ public final class StreamLog {
      * then went on after a background command finished. Only the last answer keeps its
      * {@code SUMMARY:} line; one in an earlier answer was written before the work was done.
      */
+    /** Tokens in context at the last assistant turn of this log, or null if it has none. */
+    public static Long contextTokens(Path stdout, ObjectMapper json) throws IOException {
+        Long last = null;
+        try (var lines = java.nio.file.Files.lines(stdout, java.nio.charset.StandardCharsets.UTF_8)) {
+            for (String line : (Iterable<String>) lines::iterator) {
+                if (!line.contains("\"assistant\"") || !line.contains("\"usage\"")) {
+                    continue;
+                }
+                com.fasterxml.jackson.databind.JsonNode n;
+                try {
+                    n = json.readTree(line);
+                } catch (IOException e) {
+                    continue;
+                }
+                com.fasterxml.jackson.databind.JsonNode u = n.path("message").path("usage");
+                if ("assistant".equals(n.path("type").asText()) && u.isObject()) {
+                    last = u.path("input_tokens").asLong() + u.path("cache_read_input_tokens").asLong()
+                            + u.path("cache_creation_input_tokens").asLong();
+                }
+            }
+        }
+        return last;
+    }
+
     public static Final findFinal(Path stdout, ObjectMapper json) throws IOException {
         return findFinal(stdout, json, -1);
     }

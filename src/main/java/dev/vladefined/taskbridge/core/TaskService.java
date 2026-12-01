@@ -79,9 +79,13 @@ public class TaskService {
         List<String> extra = dev.vladefined.taskbridge.access.AccessPolicy.checkTools(req.extraTools()).stream()
                 .filter(t -> !folder.allowedTools().contains(t)).toList();
 
+        Long context = req.mode() == RunMode.NEW ? null
+                : runner.contextTokens(req.folder(), req.mode() == RunMode.RESUME ? req.sessionId()
+                        : repo.lastSessionIn(req.folder()).orElse(null));
         Task task = new Task(newId(), req.folder(), req.mode(), req.sessionId(), req.text(), req.sender(),
                 sha256(req.text()), TaskStatus.PENDING, null, clock.instant(), null, null,
-                newToken(), null, null, null, false, null, null, extra.isEmpty() ? null : String.join(",", extra));
+                newToken(), null, null, null, false, null, null, extra.isEmpty() ? null : String.join(",", extra),
+                context);
         repo.insert(task);
         log.info("task {} received from '{}' for folder {}", task.id(), task.sender(), task.folder());
         for (ApprovalChannel ch : channels) {
@@ -392,7 +396,7 @@ public class TaskService {
         return new Task(t.id(), t.folder(), RunMode.RESUME, session, t.text(), t.sender(), t.sha256(),
                 t.status(), t.decidedBy(), t.createdAt(), t.decidedAt(), t.telegramMessageId(),
                 t.desktopToken(), t.result(), t.sessionId(), t.finishedAt(), t.resultTruncated(),
-                t.outputPath(), t.summary(), t.extraTools());
+                t.outputPath(), t.summary(), t.extraTools(), t.contextTokens());
     }
 
     /** The folder's tools plus the ones approved for this task only. */

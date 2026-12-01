@@ -18,9 +18,11 @@ public final class TelegramFormat {
     }
 
     public static String request(UiText ui, Task t) {
-        return ui.t("task.title", t.id()) + "\n"
+        return (t.largeContext() ? ui.t("task.context.large", Task.tokens(t.contextTokens())) + "\n" : "")
+                + ui.t("task.title", t.id()) + "\n"
                 + ui.t("task.folder") + ": " + t.folder() + "\n"
                 + ui.t("task.mode") + ": " + mode(ui, t) + "\n"
+                + (t.contextTokens() == null ? "" : ui.t("task.context", Task.tokens(t.contextTokens())) + "\n")
                 + ui.t("task.sender") + ": " + t.sender() + "\n"
                 + "SHA-256: " + t.shortHash() + "\n"
                 + (t.extraToolList().isEmpty() ? ""

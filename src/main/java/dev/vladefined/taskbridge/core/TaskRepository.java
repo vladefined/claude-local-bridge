@@ -52,15 +52,21 @@ public class TaskRepository {
         if (!hasExtraTools) {
             jdbc.execute("ALTER TABLE tasks ADD COLUMN extra_tools TEXT");
         }
+        boolean hasContext = jdbc.queryForList("PRAGMA table_info(tasks)").stream()
+                .anyMatch(c -> "context_tokens".equals(c.get("name")));
+        if (!hasContext) {
+            jdbc.execute("ALTER TABLE tasks ADD COLUMN context_tokens INTEGER");
+        }
     }
 
     public void insert(Task t) {
         jdbc.update("""
                 INSERT INTO tasks (id, folder, mode, resume_session_id, text, sender, sha256,
-                                   status, created_at, desktop_token, extra_tools)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                   status, created_at, desktop_token, extra_tools, context_tokens)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 t.id(), t.folder(), t.mode().name(), t.resumeSessionId(), t.text(), t.sender(),
-                t.sha256(), t.status().name(), t.createdAt().toEpochMilli(), t.desktopToken(), t.extraTools());
+                t.sha256(), t.status().name(), t.createdAt().toEpochMilli(), t.desktopToken(), t.extraTools(),
+                t.contextTokens());
     }
 
     public Optional<Task> find(String id) {
@@ -144,7 +150,8 @@ public class TaskRepository {
                 rs.getInt("result_truncated") != 0,
                 rs.getString("output_path"),
                 rs.getString("summary"),
-                rs.getString("extra_tools"));
+                rs.getString("extra_tools"),
+                nullableLong(rs, "context_tokens"));
     }
 
     private static Long nullableLong(ResultSet rs, String col) throws SQLException {

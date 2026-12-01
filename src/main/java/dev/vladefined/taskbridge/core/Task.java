@@ -24,7 +24,24 @@ public record Task(
         /** The agent's own one-line summary of what it did, if it wrote one. */
         String summary,
         /** Tools allowed for this task only, approved together with it (comma-separated), or null. */
-        String extraTools) {
+        String extraTools,
+        /**
+         * Size in tokens of the session this task continues, as measured from the bridge's own log
+         * of its last turn when the task arrived; null for a new session or when unknown.
+         */
+        Long contextTokens) {
+
+    /** From this size on, the approval request warns about the continued session's cost. */
+    public static final long LARGE_CONTEXT = 50_000;
+
+    public boolean largeContext() {
+        return contextTokens != null && contextTokens >= LARGE_CONTEXT;
+    }
+
+    /** "180k" style. */
+    public static String tokens(long n) {
+        return n >= 1000 ? Math.round(n / 1000.0) + "k" : String.valueOf(n);
+    }
 
     public java.util.List<String> extraToolList() {
         return extraTools == null || extraTools.isBlank() ? java.util.List.of()

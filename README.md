@@ -135,9 +135,14 @@ and that task then continues the stopped task's session (`--resume`, even when `
 so the notes written after it cover both tasks; only an explicitly named session (`resume`) is
 kept as asked. With notes on, `continue` means the bridge's last session in the folder rather
 than Claude Code's newest one, which could be a notes run's copy. A notes run is stopped after
-`bridge.runner.notes-timeout` (10 min). Its output goes to
+`bridge.runner.notes-timeout` (10 min). It gets the same appended system prompt as the task, so the
+conversation is read from the prompt cache; its cost and cache use are logged. Its output goes to
 `outputs/<folder>/_notes/<task id>.txt`. The file is meant to stay local; add it to
 `.git/info/exclude` to keep it out of `git status`.
+
+A task in `continue` or `resume` mode shows the size of the session it continues in the
+approval request (Telegram, and as the toast's first line from 50k tokens): every turn re-reads
+that session, and after five idle minutes without cache.
 
 ### Adding to a running task
 
