@@ -105,11 +105,25 @@ public class ClaudeRunner {
             cmd.add("--append-system-prompt");
             cmd.add(summaryPrompt);
         }
+        String effort = effort(props, task);
+        if (effort != null) {
+            cmd.add("--effort");
+            cmd.add(effort);
+        }
         if (!folder.allowedTools().isEmpty()) {
             cmd.add("--allowedTools");
             cmd.add(String.join(",", folder.allowedTools()));
         }
         return cmd;
+    }
+
+    /** The task's own effort level, else the bridge's; null when neither is set. */
+    public static String effort(BridgeProperties props, Task task) {
+        if (task.effort() != null) {
+            return task.effort();
+        }
+        String e = props.runner().effort();
+        return e == null || e.isEmpty() ? null : e;
     }
 
     /**

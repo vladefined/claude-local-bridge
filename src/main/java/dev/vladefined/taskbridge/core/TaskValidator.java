@@ -29,6 +29,11 @@ public final class TaskValidator {
         } else if (t.sessionId() != null) {
             throw new IllegalArgumentException("sessionId is only allowed with mode RESUME");
         }
+        // goes on the command line: only a known level
+        if (t.effort() != null && !dev.vladefined.taskbridge.config.BridgeProperties.Runner.EFFORTS.contains(t.effort())) {
+            throw new IllegalArgumentException("effort must be one of "
+                    + dev.vladefined.taskbridge.config.BridgeProperties.Runner.EFFORTS);
+        }
     }
 
     /** The same rules for a task and for a message added to a running task. */

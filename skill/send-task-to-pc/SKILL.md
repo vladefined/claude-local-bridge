@@ -80,6 +80,9 @@ gets while it waits on one long command (a long test run) is seen when that comm
 `--mode`: `new` (fresh session), `continue` (last session in that folder), or
 `resume --session <id>` (a specific session id returned by an earlier task).
 
+`--effort low|medium|high|xhigh|max`: only when the task clearly needs a different depth
+than the owner's default (e.g. `low` for a quick lookup); the owner sees it on approval.
+
 Statuses: `PENDING` (waiting for the owner), `REJECTED`, `EXPIRED` (no answer in
 30 min), `RUNNING`, `DONE`, `FAILED`. `decidedBy` says where the owner decided
 (`telegram` or `desktop`; `timeout` for `EXPIRED`). Nothing is pushed to you: you learn

@@ -101,7 +101,16 @@ public record BridgeProperties(
              */
             @DefaultValue("") String notesFile,
             /** Limit for one notes run. */
-            @DefaultValue("10m") Duration notesTimeout) {
+            @DefaultValue("10m") Duration notesTimeout,
+            /**
+             * --effort for every task (low, medium, high, xhigh, max); empty (default) passes none, so
+             * Claude Code uses its own setting. A task may ask for another level, shown on approval.
+             * The notes run uses the level its task ran with: a different one would not reuse the
+             * prompt cache of the session.
+             */
+            @DefaultValue("") String effort) {
+
+        public static final java.util.Set<String> EFFORTS = java.util.Set.of("low", "medium", "high", "xhigh", "max");
 
         public static final String DEFAULT_SUMMARY_PROMPT =
                 "If the task has more than one stage, first write a line that starts with PLAN: and lists "
@@ -115,7 +124,7 @@ public record BridgeProperties(
         public Runner(List<String> command, Duration defaultTimeout, String outputDir,
                       Duration outputRetention, String summaryPrompt) {
             this(command, defaultTimeout, outputDir, outputRetention, summaryPrompt,
-                    Duration.ofMinutes(5), Duration.ofHours(2), Duration.ofSeconds(30), "", Duration.ofMinutes(10));
+                    Duration.ofMinutes(5), Duration.ofHours(2), Duration.ofSeconds(30), "", Duration.ofMinutes(10), "");
         }
 
         @ConstructorBinding
@@ -126,6 +135,9 @@ public record BridgeProperties(
             }
             if (notesFile != null && !notesFile.isEmpty() && !notesFile.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
                 throw new IllegalStateException("bridge.runner.notes-file must be a plain file name such as BRIDGE.md");
+            }
+            if (effort != null && !effort.isEmpty() && !EFFORTS.contains(effort)) {
+                throw new IllegalStateException("bridge.runner.effort must be one of " + EFFORTS);
             }
         }
     }

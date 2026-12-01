@@ -200,6 +200,9 @@ public class TaskController {
         if (!t.extraToolList().isEmpty()) {
             m.put("extraTools", t.extraToolList());
         }
+        if (t.effort() != null) {
+            m.put("effort", t.effort());
+        }
         m.put("summary", t.summary());
         m.put("result", t.result());
         m.put("resultTruncated", t.resultTruncated());

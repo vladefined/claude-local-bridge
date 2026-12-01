@@ -71,7 +71,8 @@ public class TaskService {
     public Task submit(NewTask request) {
         String text = request.text() == null ? null : request.text().replace("\r\n", "\n");
         NewTask req = new NewTask(request.folder(), text, request.mode(), request.sessionId(),
-                TaskValidator.cleanSender(request.sender()), request.extraTools());
+                TaskValidator.cleanSender(request.sender()), request.extraTools(),
+                request.effort() == null || request.effort().isBlank() ? null : request.effort().trim());
         TaskValidator.validate(req, props.maxTaskChars());
         Folder folder = folders.get(req.folder())
                 .orElseThrow(() -> new IllegalArgumentException("unknown folder: " + req.folder()));
@@ -85,7 +86,7 @@ public class TaskService {
         Task task = new Task(newId(), req.folder(), req.mode(), req.sessionId(), req.text(), req.sender(),
                 sha256(req.text()), TaskStatus.PENDING, null, clock.instant(), null, null,
                 newToken(), null, null, null, false, null, null, extra.isEmpty() ? null : String.join(",", extra),
-                context);
+                context, req.effort());
         repo.insert(task);
         log.info("task {} received from '{}' for folder {}", task.id(), task.sender(), task.folder());
         for (ApprovalChannel ch : channels) {
@@ -368,7 +369,8 @@ public class TaskService {
         // after the answer went out, in the background: record what was done in the notes file;
         // a failed task that carried unwritten notes still has them in its session
         if (r.ok() || carried != null) {
-            notes.afterTask(id, task.folder(), folder, r.sessionId() != null ? r.sessionId() : carried);
+            notes.afterTask(id, task.folder(), folder, r.sessionId() != null ? r.sessionId() : carried,
+                    ClaudeRunner.effort(props, task));
         }
     }
 
@@ -396,7 +398,7 @@ public class TaskService {
         return new Task(t.id(), t.folder(), RunMode.RESUME, session, t.text(), t.sender(), t.sha256(),
                 t.status(), t.decidedBy(), t.createdAt(), t.decidedAt(), t.telegramMessageId(),
                 t.desktopToken(), t.result(), t.sessionId(), t.finishedAt(), t.resultTruncated(),
-                t.outputPath(), t.summary(), t.extraTools(), t.contextTokens());
+                t.outputPath(), t.summary(), t.extraTools(), t.contextTokens(), t.effort());
     }
 
     /** The folder's tools plus the ones approved for this task only. */

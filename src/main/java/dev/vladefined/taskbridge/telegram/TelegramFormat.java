@@ -23,6 +23,7 @@ public final class TelegramFormat {
                 + ui.t("task.folder") + ": " + t.folder() + "\n"
                 + ui.t("task.mode") + ": " + mode(ui, t) + "\n"
                 + (t.contextTokens() == null ? "" : ui.t("task.context", Task.tokens(t.contextTokens())) + "\n")
+                + (t.effort() == null ? "" : ui.t("task.effort", t.effort()) + "\n")
                 + ui.t("task.sender") + ": " + t.sender() + "\n"
                 + "SHA-256: " + t.shortHash() + "\n"
                 + (t.extraToolList().isEmpty() ? ""

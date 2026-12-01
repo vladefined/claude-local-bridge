@@ -50,6 +50,7 @@ public final class ToastXml {
                 + body(ui, t.text(), previewChars)
                 + "<text placement=\"attribution\">" + esc((t.extraToolList().isEmpty() ? ""
                         : "⚠️ +" + String.join(", ", t.extraToolList()) + " · ")
+                        + (t.effort() == null ? "" : "effort " + t.effort() + " · ")
                         + ui.t("toast.from", t.sender()) + " · " + t.shortHash()) + "</text>"
                 + "</binding></visual>"
                 + "<actions>" + approve
